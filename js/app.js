@@ -1727,8 +1727,15 @@ function bindEvents() {
     try {
       await initCloud(state.settings.supabaseUrl, state.settings.supabaseKey);
       await signUpCloud(email, pwd);
-      toast("Account created! Check your email if confirmation is enabled.");
-      await refreshCloudAuthUI();
+      const user = await getCloudUser();
+      if (user) {
+        await refreshCloudAuthUI();
+        await syncWithCloud(false);
+        closeModal("authModal");
+        toast("Account created & signed in!");
+      } else {
+        setAuthError("Account created! Disable 'Confirm email' in Supabase Auth settings to allow instant login without verification.");
+      }
     } catch (err) {
       setAuthError(err.message || "Sign up failed.");
     } finally {
