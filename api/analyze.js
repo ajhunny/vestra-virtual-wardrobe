@@ -12,7 +12,30 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { image, model = "gemini-2.5-flash", mode = "garment" } = req.body || {};
+    const { image, model = "gemini-2.5-flash", mode = "garment", prompt: customPrompt, items } = req.body || {};
+
+    if (mode === "stylist") {
+      if (!customPrompt || !Array.isArray(items)) {
+        return res.status(400).json({ error: "Missing prompt or items" });
+      }
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const stylistPrompt = `You are a personal fashion stylist. Given this wardrobe catalog (JSON array of {id, name, category, colorName, season, formality, fabric}) and the user's request: "${customPrompt}", pick the best matching outfit from the catalog. Return ONLY valid JSON:
+{"title":"Short outfit title","occasion":"Casual|Smart Casual|Work|Evening|Travel|Active","note":"1-2 sentence styling tip","itemIds":["id1","id2",...]}
+Catalog: ${JSON.stringify(items.slice(0, 60))}`;
+      const geminiRes = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: stylistPrompt }] }],
+          generationConfig: { temperature: 0.4, responseMimeType: "application/json" },
+        }),
+      });
+      if (!geminiRes.ok) return res.status(502).json({ error: `Gemini API error: ${geminiRes.status}` });
+      const json = await geminiRes.json();
+      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      return res.status(200).json({ result: JSON.parse(text.replace(/```json|```/g, "").trim()) });
+    }
+
     if (!image || typeof image !== "string" || !image.includes(",")) {
       return res.status(400).json({ error: "Missing base64 image data URL" });
     }

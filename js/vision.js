@@ -475,6 +475,57 @@ async function analyzeViaServer(dataUrl, model = "gemini-2.5-flash", mode = "gar
   return json.result;
 }
 
+export async function cleanStudioBackground(dataUrl, bgHex = "#f5f2ec") {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, w, h);
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+
+      // Sample 4 corners + edge midpoints to estimate background color
+      const pts = [
+        [2, 2], [w - 3, 2], [2, h - 3], [w - 3, h - 3],
+        [Math.floor(w / 2), 2], [2, Math.floor(h / 2)], [w - 3, Math.floor(h / 2)],
+      ];
+      let br = 0, bg = 0, bb = 0;
+      for (const [x, y] of pts) {
+        const i = (Math.max(0, y) * w + Math.max(0, x)) * 4;
+        br += d[i]; bg += d[i + 1]; bb += d[i + 2];
+      }
+      br /= pts.length; bg /= pts.length; bb /= pts.length;
+
+      const target = hexToRgb(bgHex);
+      const threshold = 44;
+      const feather = 24;
+
+      for (let i = 0; i < d.length; i += 4) {
+        const dist = Math.sqrt((d[i] - br) ** 2 + (d[i + 1] - bg) ** 2 + (d[i + 2] - bb) ** 2);
+        if (dist < threshold) {
+          d[i] = target.r;
+          d[i + 1] = target.g;
+          d[i + 2] = target.b;
+        } else if (dist < threshold + feather) {
+          const t = (dist - threshold) / feather;
+          d[i] = Math.round(target.r * (1 - t) + d[i] * t);
+          d[i + 1] = Math.round(target.g * (1 - t) + d[i + 1] * t);
+          d[i + 2] = Math.round(target.b * (1 - t) + d[i + 2] * t);
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+      resolve(canvas.toDataURL("image/jpeg", 0.86));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 export async function scanLabelImage(dataUrl, settings = {}) {
   const model = settings.geminiModel || "gemini-2.5-flash";
   try {

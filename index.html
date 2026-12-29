@@ -30,6 +30,7 @@
         <nav class="main-nav" role="tablist" aria-label="Workspace views">
           <button class="nav-tab is-active" data-view="catalog" role="tab" aria-selected="true">Catalog</button>
           <button class="nav-tab" data-view="outfits" role="tab" aria-selected="false">Outfits</button>
+          <button class="nav-tab" data-view="packing" role="tab" aria-selected="false">Packing</button>
           <button class="nav-tab" data-view="insights" role="tab" aria-selected="false">Insights</button>
         </nav>
 
@@ -202,6 +203,17 @@
           </div>
         </div>
 
+        <div class="stylist-bar">
+          <input type="text" id="stylistPromptInput" placeholder="Ask AI Stylist: e.g. 'rainy office day, 16°C' or 'summer wedding guest'..." aria-label="Outfit prompt" />
+          <button class="btn btn-primary btn-sm" id="stylistGoBtn">Style Me</button>
+        </div>
+        <div class="demo-banner" id="stylistNoteBanner" hidden>
+          <div class="demo-banner-copy">
+            <strong>Stylist Note</strong>
+            <span id="stylistNoteText"></span>
+          </div>
+        </div>
+
         <div class="outfit-builder">
           <div class="outfit-stage" id="outfitStage">
             <div class="outfit-stage-header">
@@ -243,6 +255,43 @@
           <h2 class="section-heading">Saved Outfits <span class="count-pill" id="savedOutfitsCount">0</span></h2>
           <div class="saved-outfits-grid" id="savedOutfitsGrid"></div>
         </div>
+      </section>
+
+      <!-- ==================== PACKING VIEW ==================== -->
+      <section class="view" id="view-packing" aria-label="Trip packing planner">
+        <div class="catalog-hero">
+          <div>
+            <p class="eyebrow">Capsule Travel Planner</p>
+            <h1 class="page-title">Trip Packing List</h1>
+          </div>
+          <div class="hero-actions">
+            <button class="btn btn-secondary" id="printPackingBtn">Print Checklist</button>
+          </div>
+        </div>
+
+        <div class="packing-controls">
+          <label class="field">
+            <span>Destination / Trip Name</span>
+            <input type="text" id="packingTripInput" value="4-Day City Break" placeholder="e.g. Tokyo, Paris, Beach" />
+          </label>
+          <label class="field">
+            <span>Days</span>
+            <input type="number" id="packingDaysInput" min="1" max="30" value="4" />
+          </label>
+          <label class="field">
+            <span>Weather / Vibe</span>
+            <select id="packingVibeSelect">
+              <option value="All-Season">Mild / Mixed</option>
+              <option value="Summer">Warm / Sunny</option>
+              <option value="Fall">Cool / Layering</option>
+              <option value="Winter">Cold / Winter</option>
+              <option value="Smart Casual">Business / Smart</option>
+            </select>
+          </label>
+          <button class="btn btn-primary" id="generatePackingBtn" style="align-self:end">Generate Packing List</button>
+        </div>
+
+        <div class="packing-list-grid" id="packingListGrid"></div>
       </section>
 
       <!-- ==================== INSIGHTS VIEW ==================== -->
@@ -328,6 +377,10 @@
               <input type="checkbox" id="skipDuplicateFrames" checked />
               <span>Skip blurry &amp; duplicate frames</span>
             </label>
+            <label class="option-inline checkbox-label">
+              <input type="checkbox" id="autoCleanBgCheck" />
+              <span>Clean studio background</span>
+            </label>
             <div class="ai-mode-pill" id="uploadAiModePill">
               <span class="dot"></span>
               <span id="uploadAiModeText">Local Vision</span>
@@ -407,6 +460,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px"><path d="M4 7V5a2 2 0 0 1 2-2h2M16 3h2a2 2 0 0 1 2 2v2M20 17v2a2 2 0 0 1-2 2h-2M8 21H6a2 2 0 0 1-2-2v-2"/><rect x="7" y="8" width="10" height="8" rx="1"/></svg>
               <span>Scan Tag / Label</span>
             </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="cleanBgDrawerBtn" title="Remove uniform background">Clean BG</button>
             <button type="button" class="btn btn-secondary btn-sm" id="logWearBtn">+ Worn today</button>
           </div>
         </div>

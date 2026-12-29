@@ -22,6 +22,7 @@ import {
   extractVideoKeyframes,
   analyzeGarmentImage,
   scanLabelImage,
+  cleanStudioBackground,
 } from "./vision.js";
 import {
   initCloud,
@@ -1362,6 +1363,100 @@ function bindEvents() {
     renderOutfitBuilder();
   });
   $("generateOutfitBtn").addEventListener("click", suggestRandomOutfit);
+  $("stylistGoBtn").addEventListener("click", async () => {
+    const prompt = $("stylistPromptInput").value.trim();
+    if (!prompt) return toast("Describe an occasion or weather (e.g. 'rainy office day').");
+    if (!state.items.length) return toast("Add some clothes first.");
+    toast("Styling your outfit...");
+    let result = null;
+    if (window.location.protocol !== "file:") {
+      try {
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "stylist",
+            prompt,
+            model: state.settings.geminiModel || "gemini-2.5-flash",
+            items: state.items.map(({ id, name, category, colorName, season, formality, fabric }) => ({ id, name, category, colorName, season, formality, fabric })),
+          }),
+        });
+        if (res.ok) {
+          const j = await res.json();
+          if (j.result && Array.isArray(j.result.itemIds)) result = j.result;
+        }
+      } catch {}
+    }
+    if (result) {
+      Object.keys(state.outfitDraft).forEach((k) => (state.outfitDraft[k] = null));
+      for (const id of result.itemIds) {
+        const item = state.items.find((i) => i.id === id);
+        if (item) {
+          const slot = OUTFIT_SLOTS.some((s) => s.key === item.category) ? item.category : "Accessories";
+          state.outfitDraft[slot] = item.id;
+        }
+      }
+      if (result.title) $("outfitNameInput").value = result.title;
+      if (result.occasion) $("outfitOccasionSelect").value = result.occasion;
+      $("stylistNoteText").textContent = result.note || "";
+      $("stylistNoteBanner").hidden = !result.note;
+      renderOutfitBuilder();
+      toast("AI Stylist picked an outfit!");
+    } else {
+      suggestRandomOutfit();
+      $("stylistNoteText").textContent = `Local match for "${prompt}" — add GEMINI_API_KEY on Vercel for full AI styling.`;
+      $("stylistNoteBanner").hidden = false;
+    }
+  });
+
+  $("cleanBgDrawerBtn").addEventListener("click", async () => {
+    const idx = state.items.findIndex((i) => i.id === state.activeItemId);
+    if (idx === -1) return;
+    toast("Cleaning background...");
+    const cleaned = await cleanStudioBackground(state.items[idx].image);
+    state.items[idx].image = cleaned;
+    $("drawerImage").src = cleaned;
+    try { await saveItem(state.items[idx]); } catch {}
+    upsertCloudItem(state.items[idx]).catch(() => {});
+    renderCatalog();
+    toast("Studio background applied!");
+  });
+
+  const generatePackingList = () => {
+    const days = Math.max(1, Math.min(30, Number($("packingDaysInput").value) || 4));
+    const vibe = $("packingVibeSelect").value;
+    const pool = state.items.filter((i) => vibe === "All-Season" || i.season === vibe || i.season === "All-Season" || i.formality === vibe);
+    const source = pool.length >= 4 ? pool : state.items;
+    const pick = (cat, count) => source.filter((i) => i.category === cat).slice(0, count);
+    const list = [
+      ...pick("Tops", Math.min(days, 5)),
+      ...pick("Bottoms", Math.max(1, Math.ceil(days / 2))),
+      ...pick("Outerwear", vibe === "Summer" ? 1 : 2),
+      ...pick("Dresses", vibe === "Summer" ? 2 : 1),
+      ...pick("Footwear", 2),
+      ...pick("Accessories", 2),
+    ];
+    const grid = $("packingListGrid");
+    if (!list.length) {
+      grid.innerHTML = `<p style="color:var(--ink-muted)">Add clothes to your catalog to generate a packing list.</p>`;
+      return;
+    }
+    grid.innerHTML = list.map((item) => `
+      <label class="packing-item">
+        <input type="checkbox" />
+        <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" />
+        <div>
+          <strong style="display:block;font-size:13px">${escapeHtml(item.name)}</strong>
+          <span style="font-size:11.5px;color:var(--ink-muted)">${escapeHtml(item.category)} · ${escapeHtml(item.colorName || "")}</span>
+        </div>
+      </label>
+    `).join("");
+    grid.querySelectorAll("input[type='checkbox']").forEach((cb) => {
+      cb.addEventListener("change", () => cb.closest(".packing-item").classList.toggle("is-packed", cb.checked));
+    });
+  };
+  $("generatePackingBtn").addEventListener("click", () => { generatePackingList(); toast("Packing list generated!"); });
+  $("printPackingBtn").addEventListener("click", () => window.print());
   $("saveOutfitBtn").addEventListener("click", handleSaveOutfit);
   $("clearOutfitSlotsBtn").addEventListener("click", () => {
     Object.keys(state.outfitDraft).forEach((k) => (state.outfitDraft[k] = null));
