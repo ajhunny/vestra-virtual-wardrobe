@@ -462,17 +462,53 @@ async function analyzeWithGemini(dataUrl, apiKey, model = "gemini-2.5-flash") {
 
 /* ==================== UNIFIED CATALOG GENERATOR ==================== */
 
-async function analyzeViaServer(dataUrl, model = "gemini-2.5-flash") {
+async function analyzeViaServer(dataUrl, model = "gemini-2.5-flash", mode = "garment") {
   if (window.location.protocol === "file:") return null;
   const res = await fetch("/api/analyze", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ image: dataUrl, model }),
+    body: JSON.stringify({ image: dataUrl, model, mode }),
   });
   if (!res.ok) return null;
   const json = await res.json();
   if (json.fallback || !json.result) return null;
   return json.result;
+}
+
+export async function scanLabelImage(dataUrl, settings = {}) {
+  const model = settings.geminiModel || "gemini-2.5-flash";
+  try {
+    const serverRes = await analyzeViaServer(dataUrl, model, "label");
+    if (serverRes) return { ok: true, data: serverRes };
+  } catch {
+    // ignore server unavailability
+  }
+
+  if (settings.geminiApiKey && settings.geminiApiKey.trim().length > 10) {
+    const base64 = dataUrl.split(",")[1];
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.geminiApiKey.trim())}`;
+    const prompt = `Read all text and care symbols on this clothing tag, care label, or receipt image and return ONLY a valid JSON object (no markdown fences) with these keys (use empty string "" if not visible):
+{"brand":"Brand name","size":"Size (e.g. M, 32, US 9)","fabric":"Fabric composition (e.g. 100% Cotton)","notes":"Full wash & care instructions translated from text and laundry symbols","colorName":"Color name if printed on tag"}`;
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: "image/jpeg", data: base64 } }] }],
+          generationConfig: { temperature: 0.1, responseMimeType: "application/json" },
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        return { ok: true, data: JSON.parse(text.replace(/```json|```/g, "").trim()) };
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  return { ok: false, data: null };
 }
 
 export async function analyzeGarmentImage({

@@ -402,8 +402,15 @@
             <span class="wear-label">Times worn</span>
             <strong id="drawerWearCount">0</strong>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="logWearBtn">+ Worn today</button>
+          <div class="drawer-quick-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="scanAllLabelBtn" title="Take or upload a photo of the care label/tag to auto-fill fabric, brand, size &amp; wash instructions">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px"><path d="M4 7V5a2 2 0 0 1 2-2h2M16 3h2a2 2 0 0 1 2 2v2M20 17v2a2 2 0 0 1-2 2h-2M8 21H6a2 2 0 0 1-2-2v-2"/><rect x="7" y="8" width="10" height="8" rx="1"/></svg>
+              <span>Scan Tag / Label</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="logWearBtn">+ Worn today</button>
+          </div>
         </div>
+        <input type="file" id="labelScanInput" accept="image/*" capture="environment" hidden />
 
         <div class="form-grid">
           <label class="field field-full">
@@ -448,7 +455,7 @@
           </label>
 
           <label class="field">
-            <span>Fabric / Material</span>
+            <span class="field-label-row"><span>Fabric / Material</span><button type="button" class="field-scan-btn" data-scan-field="fabric" title="Scan tag for fabric">Scan</button></span>
             <input type="text" id="editFabric" placeholder="e.g. Cotton, Linen, Wool" />
           </label>
 
@@ -475,12 +482,12 @@
           </label>
 
           <label class="field">
-            <span>Brand</span>
+            <span class="field-label-row"><span>Brand</span><button type="button" class="field-scan-btn" data-scan-field="brand" title="Scan tag for brand">Scan</button></span>
             <input type="text" id="editBrand" placeholder="Optional" />
           </label>
 
           <label class="field">
-            <span>Size</span>
+            <span class="field-label-row"><span>Size</span><button type="button" class="field-scan-btn" data-scan-field="size" title="Scan tag for size">Scan</button></span>
             <input type="text" id="editSize" placeholder="e.g. M, 32, US 9" />
           </label>
 
@@ -495,7 +502,7 @@
           </label>
 
           <label class="field field-full">
-            <span>Notes / Care instructions</span>
+            <span class="field-label-row"><span>Notes / Care instructions</span><button type="button" class="field-scan-btn" data-scan-field="notes" title="Scan care label for wash instructions">Scan care label</button></span>
             <textarea id="editNotes" rows="3" placeholder="e.g. Dry clean only, pairs great with white sneakers..."></textarea>
           </label>
         </div>

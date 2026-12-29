@@ -21,6 +21,7 @@ import {
   fileToResizedDataUrl,
   extractVideoKeyframes,
   analyzeGarmentImage,
+  scanLabelImage,
 } from "./vision.js";
 import {
   initCloud,
@@ -1248,6 +1249,59 @@ function bindEvents() {
   // Drawer actions
   $("itemEditForm").addEventListener("submit", saveDrawerChanges);
   $("drawerFavBtn").addEventListener("click", () => state.activeItemId && toggleFavorite(state.activeItemId));
+
+  let pendingScanField = "all";
+  const triggerLabelScan = (field) => {
+    pendingScanField = field;
+    $("labelScanInput").click();
+  };
+  $("scanAllLabelBtn").addEventListener("click", () => triggerLabelScan("all"));
+  document.querySelectorAll("[data-scan-field]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      triggerLabelScan(btn.dataset.scanField);
+    });
+  });
+  $("labelScanInput").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    toast("Scanning label...");
+    try {
+      const dataUrl = await fileToResizedDataUrl(file, 1024, 0.88);
+      const res = await scanLabelImage(dataUrl, state.settings);
+      if (!res.ok || !res.data) {
+        toast("Add a Gemini API key in Settings (or GEMINI_API_KEY on Vercel) to read label text.");
+        return;
+      }
+      const d = res.data;
+      let filled = 0;
+      const apply = (id, val) => {
+        if (val && String(val).trim()) {
+          $(id).value = String(val).trim();
+          filled++;
+        }
+      };
+      if (pendingScanField === "all") {
+        apply("editFabric", d.fabric);
+        apply("editBrand", d.brand);
+        apply("editSize", d.size);
+        apply("editNotes", d.notes);
+        if (d.colorName && !$("editColorName").value) apply("editColorName", d.colorName);
+      } else if (pendingScanField === "fabric") {
+        apply("editFabric", d.fabric);
+      } else if (pendingScanField === "brand") {
+        apply("editBrand", d.brand);
+      } else if (pendingScanField === "size") {
+        apply("editSize", d.size);
+      } else if (pendingScanField === "notes") {
+        apply("editNotes", d.notes);
+      }
+      toast(filled > 0 ? `Filled ${filled} field${filled > 1 ? "s" : ""} from label!` : "No readable text found on label.");
+    } catch {
+      toast("Could not scan label image.");
+    }
+  });
   $("logWearBtn").addEventListener("click", async () => {
     const idx = state.items.findIndex((i) => i.id === state.activeItemId);
     if (idx === -1) return;
