@@ -2120,3 +2120,8 @@ img {
   .packing-list-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .packing-item { break-inside: avoid; }
 }
+
+.auth-tabs { display: flex; background: var(--bg-muted); padding: 4px; border-radius: var(--radius-pill); gap: 4px; margin-bottom: 16px; }
+.auth-tab { flex: 1; border: 0; background: transparent; padding: 8px 14px; border-radius: var(--radius-pill); font-size: 13px; font-weight: 500; color: var(--ink-secondary); cursor: pointer; transition: all 0.18s var(--ease); }
+.auth-tab:hover { color: var(--ink); }
+.auth-tab.is-active { background: var(--bg-elevated); color: var(--ink); box-shadow: var(--shadow-xs); }

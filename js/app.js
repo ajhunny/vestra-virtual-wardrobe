@@ -1678,8 +1678,22 @@ function bindEvents() {
     $("cloudSignUpBtn").disabled = busy;
     $("cloudResetPwdBtn").disabled = busy;
   };
-  $("openAuthBtn").addEventListener("click", async () => {
+  const switchAuthTab = (tab) => {
     setAuthError("");
+    document.querySelectorAll("[data-auth-tab]").forEach((btn) => {
+      const active = btn.dataset.authTab === tab;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", active);
+    });
+    $("signInForm").hidden = tab !== "signin";
+    $("signUpForm").hidden = tab !== "signup";
+    $("authModalTitle").textContent = tab === "signup" ? "Create Your Account" : "Welcome Back";
+  };
+  document.querySelectorAll("[data-auth-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => switchAuthTab(btn.dataset.authTab));
+  });
+  $("openAuthBtn").addEventListener("click", async () => {
+    switchAuthTab("signin");
     await refreshCloudAuthUI();
     openModal("authModal");
   });
@@ -1697,7 +1711,7 @@ function bindEvents() {
     closeModal("settingsModal");
     toast(isAiEnabled() ? "Gemini AI Vision enabled!" : "Settings saved.");
   });
-  $("cloudAuthLoggedOut").addEventListener("submit", async (e) => {
+  $("signInForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     setAuthError("");
     const email = $("cloudEmailInput").value.trim();
@@ -1717,12 +1731,15 @@ function bindEvents() {
       setAuthBusy(false);
     }
   });
-  $("cloudSignUpBtn").addEventListener("click", async () => {
+  $("signUpForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
     setAuthError("");
-    const email = $("cloudEmailInput").value.trim();
-    const pwd = $("cloudPasswordInput").value;
+    const email = $("signUpEmailInput").value.trim();
+    const pwd = $("signUpPasswordInput").value;
+    const confirmPwd = $("signUpConfirmInput").value;
     if (!email || !email.includes("@")) return setAuthError("Please enter a valid email address.");
     if (pwd.length < 6) return setAuthError("Password must be at least 6 characters.");
+    if (pwd !== confirmPwd) return setAuthError("Passwords do not match.");
     setAuthBusy(true);
     try {
       await initCloud(state.settings.supabaseUrl, state.settings.supabaseKey);

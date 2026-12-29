@@ -588,22 +588,49 @@
         <button class="icon-close" data-close="authModal" aria-label="Close account modal">&times;</button>
       </div>
       <div class="modal-body">
-        <form id="cloudAuthLoggedOut" class="form-grid" hidden novalidate>
-          <label class="field field-full">
-            <span>Email</span>
-            <input type="email" id="cloudEmailInput" placeholder="you@example.com" autocomplete="email" required />
-          </label>
-          <label class="field field-full">
-            <span>Password</span>
-            <input type="password" id="cloudPasswordInput" placeholder="At least 6 characters" autocomplete="current-password" required minlength="6" />
-          </label>
-          <p class="auth-error field-full" id="authErrorMsg" role="alert" hidden></p>
-          <div class="settings-btn-row field-full" style="margin-top:6px">
-            <button type="submit" class="btn btn-primary" id="cloudSignInBtn">Sign In</button>
-            <button type="button" class="btn btn-secondary" id="cloudSignUpBtn">Create Account</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="cloudResetPwdBtn" style="margin-left:auto">Forgot password?</button>
+        <div id="cloudAuthLoggedOut" hidden>
+          <div class="auth-tabs" role="tablist" aria-label="Account access">
+            <button type="button" class="auth-tab is-active" data-auth-tab="signin" role="tab" aria-selected="true">Sign In</button>
+            <button type="button" class="auth-tab" data-auth-tab="signup" role="tab" aria-selected="false">Create Account</button>
           </div>
-        </form>
+
+          <p class="auth-error" id="authErrorMsg" role="alert" hidden style="margin-bottom:12px"></p>
+
+          <!-- Sign In Tab -->
+          <form id="signInForm" class="form-grid" novalidate>
+            <label class="field field-full">
+              <span>Email</span>
+              <input type="email" id="cloudEmailInput" placeholder="you@example.com" autocomplete="email" required />
+            </label>
+            <label class="field field-full">
+              <span>Password</span>
+              <input type="password" id="cloudPasswordInput" placeholder="Enter your password" autocomplete="current-password" required minlength="6" />
+            </label>
+            <div class="settings-btn-row field-full" style="margin-top:6px;justify-content:space-between;align-items:center">
+              <button type="submit" class="btn btn-primary" id="cloudSignInBtn">Sign In</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="cloudResetPwdBtn">Forgot password?</button>
+            </div>
+          </form>
+
+          <!-- Create Account Tab -->
+          <form id="signUpForm" class="form-grid" hidden novalidate>
+            <label class="field field-full">
+              <span>Email</span>
+              <input type="email" id="signUpEmailInput" placeholder="you@example.com" autocomplete="email" required />
+            </label>
+            <label class="field field-full">
+              <span>Password</span>
+              <input type="password" id="signUpPasswordInput" placeholder="At least 6 characters" autocomplete="new-password" required minlength="6" />
+            </label>
+            <label class="field field-full">
+              <span>Confirm password</span>
+              <input type="password" id="signUpConfirmInput" placeholder="Re-enter your password" autocomplete="new-password" required minlength="6" />
+            </label>
+            <div class="settings-btn-row field-full" style="margin-top:6px">
+              <button type="submit" class="btn btn-primary" id="cloudSignUpBtn" style="width:100%">Create Account</button>
+            </div>
+          </form>
+        </div>
         <div id="cloudAuthLoggedIn" class="settings-card" hidden>
           <div class="settings-mode-row">
             <div>
