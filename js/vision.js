@@ -471,11 +471,13 @@ async function analyzeWithGemini(dataUrl, apiKey, model = "gemini-2.5-flash") {
 
 /* ==================== UNIFIED CATALOG GENERATOR ==================== */
 
-async function analyzeViaServer(dataUrl, model = "gemini-2.5-flash", mode = "garment") {
+async function analyzeViaServer(dataUrl, model = "gemini-2.5-flash", mode = "garment", authToken = null) {
   if (window.location.protocol === "file:") return null;
+  const headers = { "Content-Type": "application/json" };
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
   const res = await fetch("/api/analyze", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({ image: dataUrl, model, mode }),
   });
   if (!res.ok) return null;
@@ -535,10 +537,10 @@ export async function cleanStudioBackground(dataUrl, bgHex = "#f5f2ec") {
   });
 }
 
-export async function scanLabelImage(dataUrl, settings = {}) {
+export async function scanLabelImage(dataUrl, settings = {}, authToken = null) {
   const model = settings.geminiModel || "gemini-2.5-flash";
   try {
-    const serverRes = await analyzeViaServer(dataUrl, model, "label");
+    const serverRes = await analyzeViaServer(dataUrl, model, "label", authToken);
     if (serverRes) return { ok: true, data: serverRes };
   } catch {
     // ignore server unavailability
@@ -600,13 +602,14 @@ export async function analyzeGarmentImage({
   sourceTimestamp = null,
   settings = {},
   indexLabel = 1,
+  authToken = null,
 }) {
   const localVisual = await analyzeImageVisuals(dataUrl);
   const nameHint = inferFromFilename(fileName);
 
   let aiResult = null;
   try {
-    aiResult = await analyzeViaServer(dataUrl, settings.geminiModel || "gemini-2.5-flash");
+    aiResult = await analyzeViaServer(dataUrl, settings.geminiModel || "gemini-2.5-flash", "garment", authToken);
   } catch {
     // ignore server unavailability
   }

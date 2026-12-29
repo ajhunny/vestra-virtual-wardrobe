@@ -28,6 +28,7 @@ import {
 import {
   initCloud,
   getCloudUser,
+  getAccessToken,
   signInCloud,
   signUpCloud,
   signOutCloud,
@@ -78,6 +79,7 @@ const state = {
     Accessories: null,
   },
   pickerCategory: "all",
+  serverAiReady: false,
 };
 
 /* ==================== HELPERS ==================== */
@@ -121,19 +123,35 @@ function closeModal(id) {
 }
 
 function isAiEnabled() {
-  return Boolean(state.settings.geminiApiKey && state.settings.geminiApiKey.trim().length > 10);
+  return Boolean(
+    state.serverAiReady ||
+      (state.settings.geminiApiKey && state.settings.geminiApiKey.trim().length > 10)
+  );
 }
 
 function updateAiIndicators() {
   const ai = isAiEnabled();
+  const label = state.serverAiReady
+    ? "Server AI Vision Ready"
+    : state.settings.geminiApiKey && state.settings.geminiApiKey.trim().length > 10
+      ? `Gemini AI (${state.settings.geminiModel})`
+      : "Local Vision";
   $("aiStatusDot").classList.toggle("is-ai", ai);
-  $("aiStatusDot").title = ai
-    ? `Gemini AI Vision (${state.settings.geminiModel})`
-    : "Local Vision Mode (offline)";
+  $("aiStatusDot").title = label;
   $("uploadAiModePill").classList.toggle("is-ai", ai);
-  $("uploadAiModeText").textContent = ai
-    ? `Gemini AI (${state.settings.geminiModel})`
-    : "Local Vision";
+  $("uploadAiModeText").textContent = label;
+}
+
+async function checkServerAiStatus() {
+  if (window.location.protocol === "file:") return;
+  try {
+    const res = await fetch("/api/analyze");
+    if (res.ok) {
+      const data = await res.json();
+      state.serverAiReady = Boolean(data.aiConfigured);
+      updateAiIndicators();
+    }
+  } catch {}
 }
 
 /* ==================== DELETION TOMBSTONES & PACKING STORAGE ==================== */
@@ -295,6 +313,7 @@ async function init() {
   }
 
   renderAll();
+  checkServerAiStatus();
   if (state.settings.supabaseUrl && state.settings.supabaseKey) {
     initCloud(state.settings.supabaseUrl, state.settings.supabaseKey).then(async () => {
       await refreshCloudAuthUI();
@@ -633,6 +652,7 @@ async function handleIncomingFiles(fileList) {
 
     const aiLabel = isAiEnabled() ? "with Gemini AI Vision..." : "detecting colors, patterns & categories...";
     const cleanBg = $("autoCleanBgCheck")?.checked;
+    const authToken = await getAccessToken().catch(() => null);
     const newlyStaged = [];
 
     for (let i = 0; i < candidates.length; i++) {
@@ -650,6 +670,7 @@ async function handleIncomingFiles(fileList) {
         sourceTimestamp: c.sourceTimestamp,
         settings: state.settings,
         indexLabel: c.indexLabel,
+        authToken,
       });
       if (cleanBg && imgData !== c.dataUrl) {
         analyzed.originalImage = c.dataUrl;
@@ -1370,7 +1391,8 @@ function bindEvents() {
     toast("Scanning label...");
     try {
       const dataUrl = await fileToResizedDataUrl(file, 1024, 0.88);
-      const res = await scanLabelImage(dataUrl, state.settings);
+      const authToken = await getAccessToken().catch(() => null);
+      const res = await scanLabelImage(dataUrl, state.settings, authToken);
       if (!res.ok || !res.data) {
         toast("Add a Gemini API key in Settings (or GEMINI_API_KEY on Vercel) to read label text.");
         return;
@@ -1419,12 +1441,13 @@ function bindEvents() {
   $("deleteItemBtn").addEventListener("click", async () => {
     if (!state.activeItemId) return;
     const delId = state.activeItemId;
+    const orig = state.items.find((i) => i.id === delId);
     state.items = state.items.filter((i) => i.id !== delId);
     markDeleted(delId);
     try {
       await deleteItemById(delId);
     } catch {}
-    deleteCloudItem(delId).catch(() => {});
+    deleteCloudItem(delId, orig?.storagePath || null).catch(() => {});
     closeModal("itemDrawer");
     renderAll();
     toast("Item deleted from catalog.");
@@ -1481,9 +1504,12 @@ function bindEvents() {
     const simplifiedItems = state.items.map(({ id, name, category, colorName, season, formality, fabric }) => ({ id, name, category, colorName, season, formality, fabric }));
     if (window.location.protocol !== "file:") {
       try {
+        const authToken = await getAccessToken().catch(() => null);
+        const headers = { "Content-Type": "application/json" };
+        if (authToken) headers.Authorization = `Bearer ${authToken}`;
         const res = await fetch("/api/analyze", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify({
             mode: "stylist",
             prompt,
