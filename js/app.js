@@ -23,6 +23,7 @@ import {
   analyzeGarmentImage,
   scanLabelImage,
   cleanStudioBackground,
+  styleOutfitWithGemini,
 } from "./vision.js";
 import {
   initCloud,
@@ -30,13 +31,16 @@ import {
   signInCloud,
   signUpCloud,
   signOutCloud,
+  resetPasswordCloud,
   fetchCloudItems,
   upsertCloudItem,
   upsertCloudItemsBulk,
   deleteCloudItem,
   fetchCloudOutfits,
   upsertCloudOutfit,
+  upsertCloudOutfitsBulk,
   deleteCloudOutfit,
+  clearAllCloudData,
 } from "./cloud.js";
 
 const CATEGORIES = ["All", "Tops", "Bottoms", "Outerwear", "Dresses", "Footwear", "Accessories"];
@@ -132,31 +136,110 @@ function updateAiIndicators() {
     : "Local Vision";
 }
 
+/* ==================== DELETION TOMBSTONES & PACKING STORAGE ==================== */
+
+const DELETED_KEY = "vestra_deleted_ids_v1";
+const PACKING_KEY = "vestra_packing_v1";
+
+function getDeletedIds() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(DELETED_KEY) || "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
+function markDeleted(id) {
+  const s = getDeletedIds();
+  s.add(id);
+  try {
+    localStorage.setItem(DELETED_KEY, JSON.stringify([...s].slice(-500)));
+  } catch {}
+}
+
+function clearDeleted(ids = []) {
+  const s = getDeletedIds();
+  ids.forEach((id) => s.delete(id));
+  try {
+    localStorage.setItem(DELETED_KEY, JSON.stringify([...s]));
+  } catch {}
+}
+
+function savePackingState(data) {
+  try {
+    localStorage.setItem(PACKING_KEY, JSON.stringify(data));
+  } catch {}
+}
+
+function loadPackingState() {
+  try {
+    return JSON.parse(localStorage.getItem(PACKING_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
+
 /* ==================== INITIALIZATION ==================== */
 
 async function syncWithCloud(showToast = false) {
   try {
     const user = await getCloudUser();
     if (!user) return;
+    const deleted = getDeletedIds();
     const [cloudItems, cloudOutfits] = await Promise.all([fetchCloudItems(), fetchCloudOutfits()]);
-    const localMap = new Map(state.items.map((i) => [i.id, i]));
+
     if (Array.isArray(cloudItems)) {
+      const localMap = new Map(state.items.map((i) => [i.id, i]));
+      const toPush = [];
       for (const ci of cloudItems) {
-        if (!localMap.has(ci.id)) localMap.set(ci.id, ci);
+        if (deleted.has(ci.id)) {
+          deleteCloudItem(ci.id).catch(() => {});
+          continue;
+        }
+        const loc = localMap.get(ci.id);
+        if (!loc || (ci.updatedAt || ci.createdAt || 0) >= (loc.updatedAt || loc.createdAt || 0)) {
+          localMap.set(ci.id, ci);
+        } else if (!loc.isDemo) {
+          toPush.push(loc);
+        }
+      }
+      const cloudIds = new Set(cloudItems.map((i) => i.id));
+      for (const loc of localMap.values()) {
+        if (!loc.isDemo && !cloudIds.has(loc.id)) toPush.push(loc);
       }
       const merged = [...localMap.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       state.items = merged;
       await saveItemsBulk(merged).catch(() => {});
-      const toPush = merged.filter((i) => !i.isDemo);
       if (toPush.length) await upsertCloudItemsBulk(toPush).catch(() => {});
     }
+
     if (Array.isArray(cloudOutfits)) {
       const outfitMap = new Map(state.outfits.map((o) => [o.id, o]));
+      const outfitsToPush = [];
       for (const co of cloudOutfits) {
-        if (!outfitMap.has(co.id)) outfitMap.set(co.id, co);
+        if (deleted.has(co.id)) {
+          deleteCloudOutfit(co.id).catch(() => {});
+          continue;
+        }
+        const loc = outfitMap.get(co.id);
+        if (!loc || (co.updatedAt || co.createdAt || 0) >= (loc.updatedAt || loc.createdAt || 0)) {
+          outfitMap.set(co.id, co);
+        } else {
+          outfitsToPush.push(loc);
+        }
       }
-      state.outfits = [...outfitMap.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      const cloudOutfitIds = new Set(cloudOutfits.map((o) => o.id));
+      for (const loc of outfitMap.values()) {
+        if (!cloudOutfitIds.has(loc.id)) outfitsToPush.push(loc);
+      }
+      const mergedOutfits = [...outfitMap.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      state.outfits = mergedOutfits;
+      for (const o of mergedOutfits) {
+        await saveOutfit(o).catch(() => {});
+      }
+      if (outfitsToPush.length) await upsertCloudOutfitsBulk(outfitsToPush).catch(() => {});
     }
+
     renderAll();
     if (showToast) toast("Synced with cloud!");
   } catch (err) {
@@ -549,6 +632,7 @@ async function handleIncomingFiles(fileList) {
     }
 
     const aiLabel = isAiEnabled() ? "with Gemini AI Vision..." : "detecting colors, patterns & categories...";
+    const cleanBg = $("autoCleanBgCheck")?.checked;
     const newlyStaged = [];
 
     for (let i = 0; i < candidates.length; i++) {
@@ -558,14 +642,18 @@ async function handleIncomingFiles(fileList) {
         `Cataloging piece ${i + 1} of ${candidates.length}`,
         aiLabel
       );
+      const imgData = cleanBg ? await cleanStudioBackground(c.dataUrl) : c.dataUrl;
       const analyzed = await analyzeGarmentImage({
-        dataUrl: c.dataUrl,
+        dataUrl: imgData,
         fileName: c.fileName,
         sourceType: c.sourceType,
         sourceTimestamp: c.sourceTimestamp,
         settings: state.settings,
         indexLabel: c.indexLabel,
       });
+      if (cleanBg && imgData !== c.dataUrl) {
+        analyzed.originalImage = c.dataUrl;
+      }
       newlyStaged.push(analyzed);
     }
 
@@ -679,6 +767,7 @@ function openItemDrawer(id) {
   $("drawerImage").src = item.image;
   $("drawerFavBtn").classList.toggle("is-active", Boolean(item.favorite));
   $("drawerWearCount").textContent = item.wearCount || 0;
+  $("restoreBgDrawerBtn").hidden = !item.originalImage;
 
   const badges = [];
   if (item.sourceType === "video") {
@@ -730,6 +819,7 @@ async function saveDrawerChanges(e) {
       .map((t) => t.trim())
       .filter(Boolean),
     notes: $("editNotes").value.trim(),
+    updatedAt: Date.now(),
   };
 
   state.items[idx] = updated;
@@ -745,7 +835,7 @@ async function saveDrawerChanges(e) {
 async function toggleFavorite(id) {
   const idx = state.items.findIndex((i) => i.id === id);
   if (idx === -1) return;
-  const updated = { ...state.items[idx], favorite: !state.items[idx].favorite };
+  const updated = { ...state.items[idx], favorite: !state.items[idx].favorite, updatedAt: Date.now() };
   state.items[idx] = updated;
   try {
     await saveItem(updated);
@@ -904,9 +994,11 @@ function renderSavedOutfits() {
     btn.addEventListener("click", async () => {
       const id = btn.dataset.delOutfit;
       state.outfits = state.outfits.filter((o) => o.id !== id);
+      markDeleted(id);
       try {
         await deleteOutfitById(id);
       } catch {}
+      deleteCloudOutfit(id).catch(() => {});
       renderSavedOutfits();
       toast("Outfit removed.");
     });
@@ -1066,6 +1158,8 @@ async function importJson(file) {
       return;
     }
     await saveItemsBulk(items);
+    clearDeleted(items.map((i) => i.id));
+    upsertCloudItemsBulk(items.filter((i) => !i.isDemo)).catch(() => {});
     state.items = await getAllItems();
     renderAll();
     toast(`Imported ${items.length} pieces.`);
@@ -1077,6 +1171,12 @@ async function importJson(file) {
 /* ==================== EVENT BINDINGS ==================== */
 
 function bindEvents() {
+  // Brand link returns to Catalog tab
+  $("brandLink").addEventListener("click", (e) => {
+    e.preventDefault();
+    document.querySelector('.nav-tab[data-view="catalog"]')?.click();
+  });
+
   // Navigation tabs
   document.querySelectorAll(".nav-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
@@ -1107,7 +1207,7 @@ function bindEvents() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      ["uploadModal", "itemDrawer", "settingsModal"].forEach((id) => {
+      ["uploadModal", "itemDrawer", "settingsModal", "authModal"].forEach((id) => {
         if (!$(id).hidden) closeModal(id);
       });
     }
@@ -1306,22 +1406,25 @@ function bindEvents() {
   $("logWearBtn").addEventListener("click", async () => {
     const idx = state.items.findIndex((i) => i.id === state.activeItemId);
     if (idx === -1) return;
-    state.items[idx] = { ...state.items[idx], wearCount: (state.items[idx].wearCount || 0) + 1 };
+    state.items[idx] = { ...state.items[idx], wearCount: (state.items[idx].wearCount || 0) + 1, updatedAt: Date.now() };
     $("drawerWearCount").textContent = state.items[idx].wearCount;
     try {
       await saveItem(state.items[idx]);
     } catch {}
+    upsertCloudItem(state.items[idx]).catch(() => {});
     renderHeroStats();
     renderCatalog();
     toast("Wear logged!");
   });
   $("deleteItemBtn").addEventListener("click", async () => {
     if (!state.activeItemId) return;
-    state.items = state.items.filter((i) => i.id !== state.activeItemId);
+    const delId = state.activeItemId;
+    state.items = state.items.filter((i) => i.id !== delId);
+    markDeleted(delId);
     try {
-      await deleteItemById(state.activeItemId);
+      await deleteItemById(delId);
     } catch {}
-    deleteCloudItem(state.activeItemId).catch(() => {});
+    deleteCloudItem(delId).catch(() => {});
     closeModal("itemDrawer");
     renderAll();
     toast("Item deleted from catalog.");
@@ -1329,11 +1432,13 @@ function bindEvents() {
   $("duplicateItemBtn").addEventListener("click", async () => {
     const orig = state.items.find((i) => i.id === state.activeItemId);
     if (!orig) return;
-    const copy = { ...orig, id: generateId("garment"), name: `${orig.name} (Copy)`, wearCount: 0, createdAt: Date.now() };
+    const now = Date.now();
+    const copy = { ...orig, id: generateId("garment"), name: `${orig.name} (Copy)`, wearCount: 0, isDemo: false, createdAt: now, updatedAt: now };
     state.items.unshift(copy);
     try {
       await saveItem(copy);
     } catch {}
+    upsertCloudItem(copy).catch(() => {});
     renderAll();
     openItemDrawer(copy.id);
     toast("Duplicated item.");
@@ -1346,8 +1451,12 @@ function bindEvents() {
       const idx = state.items.findIndex((i) => i.id === state.activeItemId);
       if (idx !== -1) {
         state.items[idx].image = dataUrl;
+        delete state.items[idx].originalImage;
+        state.items[idx].updatedAt = Date.now();
         $("drawerImage").src = dataUrl;
+        $("restoreBgDrawerBtn").hidden = true;
         await saveItem(state.items[idx]);
+        upsertCloudItem(state.items[idx]).catch(() => {});
         renderCatalog();
         toast("Photo updated.");
       }
@@ -1369,6 +1478,7 @@ function bindEvents() {
     if (!state.items.length) return toast("Add some clothes first.");
     toast("Styling your outfit...");
     let result = null;
+    const simplifiedItems = state.items.map(({ id, name, category, colorName, season, formality, fabric }) => ({ id, name, category, colorName, season, formality, fabric }));
     if (window.location.protocol !== "file:") {
       try {
         const res = await fetch("/api/analyze", {
@@ -1378,13 +1488,19 @@ function bindEvents() {
             mode: "stylist",
             prompt,
             model: state.settings.geminiModel || "gemini-2.5-flash",
-            items: state.items.map(({ id, name, category, colorName, season, formality, fabric }) => ({ id, name, category, colorName, season, formality, fabric })),
+            items: simplifiedItems,
           }),
         });
         if (res.ok) {
           const j = await res.json();
           if (j.result && Array.isArray(j.result.itemIds)) result = j.result;
         }
+      } catch {}
+    }
+    if (!result && isAiEnabled()) {
+      try {
+        const localAi = await styleOutfitWithGemini(prompt, simplifiedItems, state.settings);
+        if (localAi && Array.isArray(localAi.itemIds)) result = localAi;
       } catch {}
     }
     if (result) {
@@ -1413,37 +1529,46 @@ function bindEvents() {
     const idx = state.items.findIndex((i) => i.id === state.activeItemId);
     if (idx === -1) return;
     toast("Cleaning background...");
-    const cleaned = await cleanStudioBackground(state.items[idx].image);
+    if (!state.items[idx].originalImage) {
+      state.items[idx].originalImage = state.items[idx].image;
+    }
+    const cleaned = await cleanStudioBackground(state.items[idx].originalImage);
     state.items[idx].image = cleaned;
+    state.items[idx].updatedAt = Date.now();
     $("drawerImage").src = cleaned;
+    $("restoreBgDrawerBtn").hidden = false;
     try { await saveItem(state.items[idx]); } catch {}
     upsertCloudItem(state.items[idx]).catch(() => {});
     renderCatalog();
-    toast("Studio background applied!");
+    toast("Studio background applied! Click 'Restore photo' anytime to undo.");
   });
 
-  const generatePackingList = () => {
-    const days = Math.max(1, Math.min(30, Number($("packingDaysInput").value) || 4));
-    const vibe = $("packingVibeSelect").value;
-    const pool = state.items.filter((i) => vibe === "All-Season" || i.season === vibe || i.season === "All-Season" || i.formality === vibe);
-    const source = pool.length >= 4 ? pool : state.items;
-    const pick = (cat, count) => source.filter((i) => i.category === cat).slice(0, count);
-    const list = [
-      ...pick("Tops", Math.min(days, 5)),
-      ...pick("Bottoms", Math.max(1, Math.ceil(days / 2))),
-      ...pick("Outerwear", vibe === "Summer" ? 1 : 2),
-      ...pick("Dresses", vibe === "Summer" ? 2 : 1),
-      ...pick("Footwear", 2),
-      ...pick("Accessories", 2),
-    ];
+  $("restoreBgDrawerBtn").addEventListener("click", async () => {
+    const idx = state.items.findIndex((i) => i.id === state.activeItemId);
+    if (idx === -1 || !state.items[idx].originalImage) return;
+    state.items[idx].image = state.items[idx].originalImage;
+    delete state.items[idx].originalImage;
+    state.items[idx].updatedAt = Date.now();
+    $("drawerImage").src = state.items[idx].image;
+    $("restoreBgDrawerBtn").hidden = true;
+    try { await saveItem(state.items[idx]); } catch {}
+    upsertCloudItem(state.items[idx]).catch(() => {});
+    renderCatalog();
+    toast("Original photo restored.");
+  });
+
+  const renderPackingList = (tripName, itemIds, packedIds = []) => {
     const grid = $("packingListGrid");
-    if (!list.length) {
+    const packedSet = new Set(packedIds);
+    const items = itemIds.map((id) => state.items.find((i) => i.id === id)).filter(Boolean);
+    if (!items.length) {
       grid.innerHTML = `<p style="color:var(--ink-muted)">Add clothes to your catalog to generate a packing list.</p>`;
       return;
     }
-    grid.innerHTML = list.map((item) => `
-      <label class="packing-item">
-        <input type="checkbox" />
+    const heading = tripName ? `<div style="grid-column:1/-1;margin-bottom:4px"><strong>${escapeHtml(tripName)}</strong> · <span style="color:var(--ink-muted)">${packedSet.size} of ${items.length} packed</span></div>` : "";
+    grid.innerHTML = heading + items.map((item) => `
+      <label class="packing-item ${packedSet.has(item.id) ? "is-packed" : ""}" data-pack-id="${escapeHtml(item.id)}">
+        <input type="checkbox" ${packedSet.has(item.id) ? "checked" : ""} />
         <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" />
         <div>
           <strong style="display:block;font-size:13px">${escapeHtml(item.name)}</strong>
@@ -1451,12 +1576,50 @@ function bindEvents() {
         </div>
       </label>
     `).join("");
-    grid.querySelectorAll("input[type='checkbox']").forEach((cb) => {
-      cb.addEventListener("change", () => cb.closest(".packing-item").classList.toggle("is-packed", cb.checked));
+    grid.querySelectorAll(".packing-item input[type='checkbox']").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const id = cb.closest(".packing-item").dataset.packId;
+        cb.closest(".packing-item").classList.toggle("is-packed", cb.checked);
+        const cur = loadPackingState() || { tripName, days: Number($("packingDaysInput").value) || 4, vibe: $("packingVibeSelect").value, itemIds, packedIds: [] };
+        const set = new Set(cur.packedIds || []);
+        if (cb.checked) set.add(id); else set.delete(id);
+        cur.packedIds = [...set];
+        savePackingState(cur);
+        const countEl = grid.querySelector("span");
+        if (countEl && countEl.textContent.includes("of")) {
+          countEl.textContent = `${set.size} of ${items.length} packed`;
+        }
+      });
     });
   };
-  $("generatePackingBtn").addEventListener("click", () => { generatePackingList(); toast("Packing list generated!"); });
+
+  const generatePackingList = () => {
+    const tripName = $("packingTripInput").value.trim() || "Trip Checklist";
+    const days = Math.max(1, Math.min(30, Number($("packingDaysInput").value) || 4));
+    const vibe = $("packingVibeSelect").value;
+    const pool = state.items.filter((i) => vibe === "All-Season" || i.season === vibe || i.season === "All-Season" || i.formality === vibe);
+    const source = pool.length >= 4 ? pool : state.items;
+    const pick = (cat, count) => source.filter((i) => i.category === cat).slice(0, count);
+    const itemIds = [
+      ...pick("Tops", Math.min(days, 5)),
+      ...pick("Bottoms", Math.max(1, Math.ceil(days / 2))),
+      ...pick("Outerwear", vibe === "Summer" ? 1 : 2),
+      ...pick("Dresses", vibe === "Summer" ? 2 : 1),
+      ...pick("Footwear", 2),
+      ...pick("Accessories", 2),
+    ].map((i) => i.id);
+    savePackingState({ tripName, days, vibe, itemIds, packedIds: [] });
+    renderPackingList(tripName, itemIds, []);
+  };
+  $("generatePackingBtn").addEventListener("click", () => { generatePackingList(); toast("Packing list saved!"); });
   $("printPackingBtn").addEventListener("click", () => window.print());
+  const savedPack = loadPackingState();
+  if (savedPack && Array.isArray(savedPack.itemIds)) {
+    if (savedPack.tripName) $("packingTripInput").value = savedPack.tripName;
+    if (savedPack.days) $("packingDaysInput").value = savedPack.days;
+    if (savedPack.vibe) $("packingVibeSelect").value = savedPack.vibe;
+    renderPackingList(savedPack.tripName, savedPack.itemIds, savedPack.packedIds || []);
+  }
   $("saveOutfitBtn").addEventListener("click", handleSaveOutfit);
   $("clearOutfitSlotsBtn").addEventListener("click", () => {
     Object.keys(state.outfitDraft).forEach((k) => (state.outfitDraft[k] = null));
@@ -1474,7 +1637,18 @@ function bindEvents() {
   $("printCatalogBtn").addEventListener("click", () => window.print());
 
   // Settings & Auth
+  const setAuthError = (msg = "") => {
+    const el = $("authErrorMsg");
+    el.textContent = msg;
+    el.hidden = !msg;
+  };
+  const setAuthBusy = (busy) => {
+    $("cloudSignInBtn").disabled = busy;
+    $("cloudSignUpBtn").disabled = busy;
+    $("cloudResetPwdBtn").disabled = busy;
+  };
   $("openAuthBtn").addEventListener("click", async () => {
+    setAuthError("");
     await refreshCloudAuthUI();
     openModal("authModal");
   });
@@ -1492,31 +1666,73 @@ function bindEvents() {
     closeModal("settingsModal");
     toast(isAiEnabled() ? "Gemini AI Vision enabled!" : "Settings saved.");
   });
-  $("cloudSignInBtn").addEventListener("click", async () => {
+  $("cloudAuthLoggedOut").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    setAuthError("");
+    const email = $("cloudEmailInput").value.trim();
+    const pwd = $("cloudPasswordInput").value;
+    if (!email || !email.includes("@")) return setAuthError("Please enter a valid email address.");
+    if (pwd.length < 6) return setAuthError("Password must be at least 6 characters.");
+    setAuthBusy(true);
     try {
       await initCloud(state.settings.supabaseUrl, state.settings.supabaseKey);
-      await signInCloud($("cloudEmailInput").value.trim(), $("cloudPasswordInput").value);
+      await signInCloud(email, pwd);
       await refreshCloudAuthUI();
       await syncWithCloud(true);
       closeModal("authModal");
     } catch (err) {
-      toast(err.message || "Sign in failed");
+      setAuthError(err.message || "Sign in failed.");
+    } finally {
+      setAuthBusy(false);
     }
   });
   $("cloudSignUpBtn").addEventListener("click", async () => {
+    setAuthError("");
+    const email = $("cloudEmailInput").value.trim();
+    const pwd = $("cloudPasswordInput").value;
+    if (!email || !email.includes("@")) return setAuthError("Please enter a valid email address.");
+    if (pwd.length < 6) return setAuthError("Password must be at least 6 characters.");
+    setAuthBusy(true);
     try {
       await initCloud(state.settings.supabaseUrl, state.settings.supabaseKey);
-      await signUpCloud($("cloudEmailInput").value.trim(), $("cloudPasswordInput").value);
+      await signUpCloud(email, pwd);
       toast("Account created! Check your email if confirmation is enabled.");
       await refreshCloudAuthUI();
     } catch (err) {
-      toast(err.message || "Sign up failed");
+      setAuthError(err.message || "Sign up failed.");
+    } finally {
+      setAuthBusy(false);
+    }
+  });
+  $("cloudResetPwdBtn").addEventListener("click", async () => {
+    setAuthError("");
+    const email = $("cloudEmailInput").value.trim();
+    if (!email || !email.includes("@")) return setAuthError("Enter your email first to receive a reset link.");
+    setAuthBusy(true);
+    try {
+      await initCloud(state.settings.supabaseUrl, state.settings.supabaseKey);
+      await resetPasswordCloud(email);
+      toast("Password reset link sent to your email.");
+    } catch (err) {
+      setAuthError(err.message || "Could not send reset email.");
+    } finally {
+      setAuthBusy(false);
     }
   });
   $("cloudSignOutBtn").addEventListener("click", async () => {
     await signOutCloud();
+    // Clear cached user items from local DB so another account won't inherit them
+    state.items = state.items.filter((i) => i.isDemo);
+    state.outfits = [];
+    try {
+      await clearAllItems();
+      await clearAllOutfits();
+      if (state.items.length) await saveItemsBulk(state.items);
+    } catch {}
     await refreshCloudAuthUI();
-    toast("Signed out.");
+    renderAll();
+    closeModal("authModal");
+    toast("Signed out and cleared local session cache.");
   });
   $("cloudSyncNowBtn").addEventListener("click", () => syncWithCloud(true));
   $("settingsRestoreDemoBtn").addEventListener("click", async () => {
@@ -1524,13 +1740,14 @@ function bindEvents() {
     closeModal("settingsModal");
   });
   $("settingsWipeAllBtn").addEventListener("click", async () => {
-    if (!confirm("Delete all garments and saved outfits from your browser?")) return;
+    if (!confirm("Delete all garments and saved outfits?")) return;
     state.items = [];
     state.outfits = [];
     try {
       await clearAllItems();
       await clearAllOutfits();
     } catch {}
+    clearAllCloudData().catch(() => {});
     renderAll();
     closeModal("settingsModal");
     toast("Wardrobe cleared.");

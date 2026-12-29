@@ -55,6 +55,14 @@ export async function signOutCloud() {
   await supabase.auth.signOut();
 }
 
+export async function resetPasswordCloud(email) {
+  if (!supabase) throw new Error("Supabase not configured");
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: window.location.origin,
+  });
+  if (error) throw error;
+}
+
 /* ==================== ITEMS SYNC ==================== */
 
 export async function fetchCloudItems() {
@@ -124,8 +132,30 @@ export async function upsertCloudOutfit(outfit) {
   if (error) throw error;
 }
 
+export async function upsertCloudOutfitsBulk(outfits) {
+  const user = await getCloudUser();
+  if (!user || !outfits.length) return;
+  const rows = outfits.map((outfit) => ({
+    id: outfit.id,
+    user_id: user.id,
+    data: outfit,
+    updated_at: new Date().toISOString(),
+  }));
+  const { error } = await supabase.from("wardrobe_outfits").upsert(rows);
+  if (error) throw error;
+}
+
 export async function deleteCloudOutfit(id) {
   const user = await getCloudUser();
   if (!user) return;
   await supabase.from("wardrobe_outfits").delete().eq("id", id).eq("user_id", user.id);
+}
+
+export async function clearAllCloudData() {
+  const user = await getCloudUser();
+  if (!user) return;
+  await Promise.all([
+    supabase.from("wardrobe_items").delete().eq("user_id", user.id),
+    supabase.from("wardrobe_outfits").delete().eq("user_id", user.id),
+  ]);
 }

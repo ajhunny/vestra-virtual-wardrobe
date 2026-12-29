@@ -194,12 +194,21 @@ export async function extractVideoKeyframes(file, maxFrames = 10, skipDuplicates
 
   const seekTo = (t) =>
     new Promise((resolve) => {
-      const handler = () => {
-        video.removeEventListener("seeked", handler);
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        video.removeEventListener("seeked", finish);
         resolve();
       };
-      video.addEventListener("seeked", handler);
-      video.currentTime = Math.min(duration - 0.05, Math.max(0, t));
+      const timer = setTimeout(finish, 3000);
+      video.addEventListener("seeked", finish);
+      try {
+        video.currentTime = Math.min(duration - 0.05, Math.max(0, t));
+      } catch {
+        finish();
+      }
     });
 
   const frames = [];
@@ -560,6 +569,28 @@ export async function scanLabelImage(dataUrl, settings = {}) {
   }
 
   return { ok: false, data: null };
+}
+
+export async function styleOutfitWithGemini(prompt, items, settings = {}) {
+  const apiKey = (settings.geminiApiKey || "").trim();
+  if (apiKey.length <= 10) return null;
+  const model = settings.geminiModel || "gemini-2.5-flash";
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const stylistPrompt = `You are a personal fashion stylist. Given this wardrobe catalog (JSON array of {id, name, category, colorName, season, formality, fabric}) and the user's request: "${prompt.slice(0, 300)}", pick the best matching outfit from the catalog. Return ONLY valid JSON:
+{"title":"Short outfit title","occasion":"Casual|Smart Casual|Work|Evening|Travel|Active","note":"1-2 sentence styling tip","itemIds":["id1","id2",...]}
+Catalog: ${JSON.stringify(items.slice(0, 60))}`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: stylistPrompt }] }],
+      generationConfig: { temperature: 0.4, responseMimeType: "application/json" },
+    }),
+  });
+  if (!res.ok) return null;
+  const json = await res.json();
+  const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  return JSON.parse(text.replace(/```json|```/g, "").trim());
 }
 
 export async function analyzeGarmentImage({

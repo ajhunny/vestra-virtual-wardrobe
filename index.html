@@ -461,6 +461,7 @@
               <span>Scan Tag / Label</span>
             </button>
             <button type="button" class="btn btn-secondary btn-sm" id="cleanBgDrawerBtn" title="Remove uniform background">Clean BG</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="restoreBgDrawerBtn" title="Restore original unedited photo" hidden>Restore photo</button>
             <button type="button" class="btn btn-secondary btn-sm" id="logWearBtn">+ Worn today</button>
           </div>
         </div>
@@ -547,7 +548,7 @@
 
           <label class="field">
             <span>Price ($)</span>
-            <input type="number" id="editPrice" min="0" step="1" placeholder="Optional" />
+            <input type="number" id="editPrice" min="0" step="0.01" placeholder="Optional" />
           </label>
 
           <label class="field field-full">
@@ -583,20 +584,22 @@
         <button class="icon-close" data-close="authModal" aria-label="Close account modal">&times;</button>
       </div>
       <div class="modal-body">
-        <div id="cloudAuthLoggedOut" class="form-grid" hidden>
+        <form id="cloudAuthLoggedOut" class="form-grid" hidden novalidate>
           <label class="field field-full">
             <span>Email</span>
-            <input type="text" id="cloudEmailInput" placeholder="you@example.com" autocomplete="email" />
+            <input type="email" id="cloudEmailInput" placeholder="you@example.com" autocomplete="email" required />
           </label>
           <label class="field field-full">
             <span>Password</span>
-            <input type="password" id="cloudPasswordInput" placeholder="••••••••" autocomplete="current-password" />
+            <input type="password" id="cloudPasswordInput" placeholder="At least 6 characters" autocomplete="current-password" required minlength="6" />
           </label>
+          <p class="auth-error field-full" id="authErrorMsg" role="alert" hidden></p>
           <div class="settings-btn-row field-full" style="margin-top:6px">
-            <button type="button" class="btn btn-primary" id="cloudSignInBtn">Sign In</button>
+            <button type="submit" class="btn btn-primary" id="cloudSignInBtn">Sign In</button>
             <button type="button" class="btn btn-secondary" id="cloudSignUpBtn">Create Account</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="cloudResetPwdBtn" style="margin-left:auto">Forgot password?</button>
           </div>
-        </div>
+        </form>
         <div id="cloudAuthLoggedIn" class="settings-card" hidden>
           <div class="settings-mode-row">
             <div>
