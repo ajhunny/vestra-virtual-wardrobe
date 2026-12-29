@@ -2125,3 +2125,7 @@ img {
 .auth-tab { flex: 1; border: 0; background: transparent; padding: 8px 14px; border-radius: var(--radius-pill); font-size: 13px; font-weight: 500; color: var(--ink-secondary); cursor: pointer; transition: all 0.18s var(--ease); }
 .auth-tab:hover { color: var(--ink); }
 .auth-tab.is-active { background: var(--bg-elevated); color: var(--ink); box-shadow: var(--shadow-xs); }
+
+.btn.is-loading { opacity: 0.85; cursor: wait; pointer-events: none; }
+.btn-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; display: inline-block; animation: spin 0.7s linear infinite; }
+.auth-status { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--sage-soft); color: #2f4236; font-size: 12.5px; display: flex; align-items: center; gap: 8px; }

@@ -1673,13 +1673,37 @@ function bindEvents() {
     el.textContent = msg;
     el.hidden = !msg;
   };
-  const setAuthBusy = (busy) => {
-    $("cloudSignInBtn").disabled = busy;
-    $("cloudSignUpBtn").disabled = busy;
-    $("cloudResetPwdBtn").disabled = busy;
+  const setAuthStatus = (msg = "") => {
+    const el = $("authStatusMsg");
+    if (!el) return;
+    $("authStatusText").textContent = msg || "Working...";
+    el.hidden = !msg;
+  };
+  const setAuthBusy = (busy, action = "", statusMsg = "") => {
+    const signInBtn = $("cloudSignInBtn");
+    const signUpBtn = $("cloudSignUpBtn");
+    const resetBtn = $("cloudResetPwdBtn");
+    const tabs = document.querySelectorAll("[data-auth-tab]");
+    [signInBtn, signUpBtn, resetBtn, ...tabs].forEach((b) => {
+      if (b) b.disabled = busy;
+    });
+    signInBtn.classList.toggle("is-loading", busy && action === "signin");
+    signUpBtn.classList.toggle("is-loading", busy && action === "signup");
+    resetBtn.classList.toggle("is-loading", busy && action === "reset");
+    signInBtn.innerHTML = busy && action === "signin"
+      ? `<span class="btn-spinner" aria-hidden="true"></span><span>Signing in...</span>`
+      : "Sign In";
+    signUpBtn.innerHTML = busy && action === "signup"
+      ? `<span class="btn-spinner" aria-hidden="true"></span><span>Creating account...</span>`
+      : "Create Account";
+    resetBtn.innerHTML = busy && action === "reset"
+      ? `<span class="btn-spinner" aria-hidden="true"></span><span>Sending...</span>`
+      : "Forgot password?";
+    setAuthStatus(busy ? statusMsg : "");
   };
   const switchAuthTab = (tab) => {
     setAuthError("");
+    setAuthStatus("");
     document.querySelectorAll("[data-auth-tab]").forEach((btn) => {
       const active = btn.dataset.authTab === tab;
       btn.classList.toggle("is-active", active);
@@ -1718,10 +1742,11 @@ function bindEvents() {
     const pwd = $("cloudPasswordInput").value;
     if (!email || !email.includes("@")) return setAuthError("Please enter a valid email address.");
     if (pwd.length < 6) return setAuthError("Password must be at least 6 characters.");
-    setAuthBusy(true);
+    setAuthBusy(true, "signin", "Signing you in and syncing your wardrobe...");
     try {
       await initCloud(state.settings.supabaseUrl, state.settings.supabaseKey);
       await signInCloud(email, pwd);
+      setAuthStatus("Syncing your catalog...");
       await refreshCloudAuthUI();
       await syncWithCloud(true);
       closeModal("authModal");
@@ -1740,12 +1765,13 @@ function bindEvents() {
     if (!email || !email.includes("@")) return setAuthError("Please enter a valid email address.");
     if (pwd.length < 6) return setAuthError("Password must be at least 6 characters.");
     if (pwd !== confirmPwd) return setAuthError("Passwords do not match.");
-    setAuthBusy(true);
+    setAuthBusy(true, "signup", "Creating your Vestra account...");
     try {
       await initCloud(state.settings.supabaseUrl, state.settings.supabaseKey);
       await signUpCloud(email, pwd);
       const user = await getCloudUser();
       if (user) {
+        setAuthStatus("Finishing setup...");
         await refreshCloudAuthUI();
         await syncWithCloud(false);
         closeModal("authModal");
@@ -1763,7 +1789,7 @@ function bindEvents() {
     setAuthError("");
     const email = $("cloudEmailInput").value.trim();
     if (!email || !email.includes("@")) return setAuthError("Enter your email first to receive a reset link.");
-    setAuthBusy(true);
+    setAuthBusy(true, "reset", "Sending password reset link...");
     try {
       await initCloud(state.settings.supabaseUrl, state.settings.supabaseKey);
       await resetPasswordCloud(email);
@@ -1775,21 +1801,43 @@ function bindEvents() {
     }
   });
   $("cloudSignOutBtn").addEventListener("click", async () => {
-    await signOutCloud();
-    // Clear cached user items from local DB so another account won't inherit them
-    state.items = state.items.filter((i) => i.isDemo);
-    state.outfits = [];
+    const btn = $("cloudSignOutBtn");
+    btn.disabled = true;
+    btn.classList.add("is-loading");
+    btn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>Signing out...</span>`;
     try {
-      await clearAllItems();
-      await clearAllOutfits();
-      if (state.items.length) await saveItemsBulk(state.items);
-    } catch {}
-    await refreshCloudAuthUI();
-    renderAll();
-    closeModal("authModal");
-    toast("Signed out and cleared local session cache.");
+      await signOutCloud();
+      // Clear cached user items from local DB so another account won't inherit them
+      state.items = state.items.filter((i) => i.isDemo);
+      state.outfits = [];
+      try {
+        await clearAllItems();
+        await clearAllOutfits();
+        if (state.items.length) await saveItemsBulk(state.items);
+      } catch {}
+      await refreshCloudAuthUI();
+      renderAll();
+      closeModal("authModal");
+      toast("Signed out and cleared local session cache.");
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove("is-loading");
+      btn.textContent = "Sign out";
+    }
   });
-  $("cloudSyncNowBtn").addEventListener("click", () => syncWithCloud(true));
+  $("cloudSyncNowBtn").addEventListener("click", async () => {
+    const btn = $("cloudSyncNowBtn");
+    btn.disabled = true;
+    btn.classList.add("is-loading");
+    btn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>Syncing...</span>`;
+    try {
+      await syncWithCloud(true);
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove("is-loading");
+      btn.textContent = "Sync now";
+    }
+  });
   $("settingsRestoreDemoBtn").addEventListener("click", async () => {
     await restoreDemo();
     closeModal("settingsModal");
