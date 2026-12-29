@@ -22,6 +22,20 @@ import {
   extractVideoKeyframes,
   analyzeGarmentImage,
 } from "./vision.js";
+import {
+  initCloud,
+  getCloudUser,
+  signInCloud,
+  signUpCloud,
+  signOutCloud,
+  fetchCloudItems,
+  upsertCloudItem,
+  upsertCloudItemsBulk,
+  deleteCloudItem,
+  fetchCloudOutfits,
+  upsertCloudOutfit,
+  deleteCloudOutfit,
+} from "./cloud.js";
 
 const CATEGORIES = ["All", "Tops", "Bottoms", "Outerwear", "Dresses", "Footwear", "Accessories"];
 const OUTFIT_SLOTS = [
@@ -118,6 +132,50 @@ function updateAiIndicators() {
 
 /* ==================== INITIALIZATION ==================== */
 
+async function syncWithCloud(showToast = false) {
+  try {
+    const user = await getCloudUser();
+    if (!user) return;
+    const [cloudItems, cloudOutfits] = await Promise.all([fetchCloudItems(), fetchCloudOutfits()]);
+    const localMap = new Map(state.items.map((i) => [i.id, i]));
+    if (Array.isArray(cloudItems)) {
+      for (const ci of cloudItems) {
+        if (!localMap.has(ci.id)) localMap.set(ci.id, ci);
+      }
+      const merged = [...localMap.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      state.items = merged;
+      await saveItemsBulk(merged).catch(() => {});
+      const toPush = merged.filter((i) => !i.isDemo);
+      if (toPush.length) await upsertCloudItemsBulk(toPush).catch(() => {});
+    }
+    if (Array.isArray(cloudOutfits)) {
+      const outfitMap = new Map(state.outfits.map((o) => [o.id, o]));
+      for (const co of cloudOutfits) {
+        if (!outfitMap.has(co.id)) outfitMap.set(co.id, co);
+      }
+      state.outfits = [...outfitMap.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    }
+    renderAll();
+    if (showToast) toast("Synced with cloud!");
+  } catch (err) {
+    if (showToast) toast(`Cloud sync failed: ${err.message}`);
+  }
+}
+
+async function refreshCloudAuthUI() {
+  const configured = Boolean(state.settings.supabaseUrl && state.settings.supabaseKey);
+  if (!configured) {
+    $("cloudAuthLoggedOut").hidden = true;
+    $("cloudAuthLoggedIn").hidden = true;
+    return;
+  }
+  await initCloud(state.settings.supabaseUrl, state.settings.supabaseKey);
+  const user = await getCloudUser();
+  $("cloudAuthLoggedOut").hidden = Boolean(user);
+  $("cloudAuthLoggedIn").hidden = !user;
+  if (user) $("cloudUserEmail").textContent = user.email || "Signed in";
+}
+
 async function init() {
   bindEvents();
   updateAiIndicators();
@@ -141,6 +199,9 @@ async function init() {
   }
 
   renderAll();
+  if (state.settings.supabaseUrl && state.settings.supabaseKey) {
+    initCloud(state.settings.supabaseUrl, state.settings.supabaseKey).then(() => syncWithCloud(false));
+  }
 }
 
 function renderAll() {
@@ -583,6 +644,7 @@ async function commitStagedItems() {
   } catch (err) {
     console.warn("Save bulk fallback:", err);
   }
+  upsertCloudItemsBulk(toAdd).catch(() => {});
   state.items = [...toAdd, ...state.items].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   state.staged = [];
   closeModal("uploadModal");
@@ -658,6 +720,7 @@ async function saveDrawerChanges(e) {
   try {
     await saveItem(updated);
   } catch {}
+  upsertCloudItem(updated).catch(() => {});
   renderAll();
   closeModal("itemDrawer");
   toast("Garment updated.");
@@ -671,6 +734,7 @@ async function toggleFavorite(id) {
   try {
     await saveItem(updated);
   } catch {}
+  upsertCloudItem(updated).catch(() => {});
   if (state.activeItemId === id) {
     $("drawerFavBtn").classList.toggle("is-active", updated.favorite);
   }
@@ -782,6 +846,7 @@ async function handleSaveOutfit() {
   try {
     await saveOutfit(outfit);
   } catch {}
+  upsertCloudOutfit(outfit).catch(() => {});
   state.outfits.unshift(outfit);
   renderSavedOutfits();
   toast(`Saved outfit "${outfit.name}".`);
@@ -1187,6 +1252,7 @@ function bindEvents() {
     try {
       await deleteItemById(state.activeItemId);
     } catch {}
+    deleteCloudItem(state.activeItemId).catch(() => {});
     closeModal("itemDrawer");
     renderAll();
     toast("Item deleted from catalog.");
@@ -1245,20 +1311,52 @@ function bindEvents() {
   $("printCatalogBtn").addEventListener("click", () => window.print());
 
   // Settings
-  $("openSettingsBtn").addEventListener("click", () => {
+  $("openSettingsBtn").addEventListener("click", async () => {
     $("geminiApiKeyInput").value = state.settings.geminiApiKey || "";
     $("geminiModelSelect").value = state.settings.geminiModel || "gemini-2.5-flash";
+    $("supabaseUrlInput").value = state.settings.supabaseUrl || "";
+    $("supabaseKeyInput").value = state.settings.supabaseKey || "";
+    await refreshCloudAuthUI();
     openModal("settingsModal");
   });
-  $("saveSettingsBtn").addEventListener("click", () => {
+  $("saveSettingsBtn").addEventListener("click", async () => {
     state.settings = saveSettings({
       geminiApiKey: $("geminiApiKeyInput").value.trim(),
       geminiModel: $("geminiModelSelect").value,
+      supabaseUrl: $("supabaseUrlInput").value.trim(),
+      supabaseKey: $("supabaseKeyInput").value.trim(),
     });
     updateAiIndicators();
+    await refreshCloudAuthUI();
     closeModal("settingsModal");
-    toast(isAiEnabled() ? "Gemini AI Vision enabled!" : "Saved (Local Vision active).");
+    toast(isAiEnabled() ? "Gemini AI Vision enabled!" : "Settings saved.");
   });
+  $("cloudSignInBtn").addEventListener("click", async () => {
+    try {
+      await initCloud($("supabaseUrlInput").value, $("supabaseKeyInput").value);
+      await signInCloud($("cloudEmailInput").value.trim(), $("cloudPasswordInput").value);
+      await refreshCloudAuthUI();
+      await syncWithCloud(true);
+    } catch (err) {
+      toast(err.message || "Sign in failed");
+    }
+  });
+  $("cloudSignUpBtn").addEventListener("click", async () => {
+    try {
+      await initCloud($("supabaseUrlInput").value, $("supabaseKeyInput").value);
+      await signUpCloud($("cloudEmailInput").value.trim(), $("cloudPasswordInput").value);
+      toast("Account created! Check your email if confirmation is enabled.");
+      await refreshCloudAuthUI();
+    } catch (err) {
+      toast(err.message || "Sign up failed");
+    }
+  });
+  $("cloudSignOutBtn").addEventListener("click", async () => {
+    await signOutCloud();
+    await refreshCloudAuthUI();
+    toast("Signed out.");
+  });
+  $("cloudSyncNowBtn").addEventListener("click", () => syncWithCloud(true));
   $("settingsRestoreDemoBtn").addEventListener("click", async () => {
     await restoreDemo();
     closeModal("settingsModal");

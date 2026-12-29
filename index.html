@@ -551,6 +551,43 @@
         </div>
 
         <div class="settings-card">
+          <strong>Cloud Sync (Optional — Supabase)</strong>
+          <p class="field-hint">Connect a free Supabase project to sync your wardrobe and outfits across devices.</p>
+          <label class="field field-full">
+            <span>Supabase Project URL</span>
+            <input type="text" id="supabaseUrlInput" placeholder="https://xyzcompany.supabase.co" autocomplete="off" />
+          </label>
+          <label class="field field-full">
+            <span>Supabase Anon Key</span>
+            <input type="password" id="supabaseKeyInput" placeholder="eyJ..." autocomplete="off" />
+          </label>
+          <div id="cloudAuthLoggedOut" class="form-grid" hidden>
+            <label class="field">
+              <span>Email</span>
+              <input type="text" id="cloudEmailInput" placeholder="you@example.com" />
+            </label>
+            <label class="field">
+              <span>Password</span>
+              <input type="password" id="cloudPasswordInput" placeholder="••••••••" />
+            </label>
+            <div class="settings-btn-row field-full">
+              <button type="button" class="btn btn-primary btn-sm" id="cloudSignInBtn">Sign In</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="cloudSignUpBtn">Create Account</button>
+            </div>
+          </div>
+          <div id="cloudAuthLoggedIn" class="settings-mode-row" hidden>
+            <div>
+              <strong id="cloudUserEmail">Signed in</strong>
+              <p>Your wardrobe syncs automatically across devices.</p>
+            </div>
+            <div class="settings-btn-row">
+              <button type="button" class="btn btn-secondary btn-sm" id="cloudSyncNowBtn">Sync now</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="cloudSignOutBtn">Sign out</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-card">
           <strong>Danger Zone</strong>
           <p class="field-hint">Reset or wipe your local wardrobe database stored in IndexedDB.</p>
           <div class="settings-btn-row">

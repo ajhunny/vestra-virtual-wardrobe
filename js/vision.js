@@ -462,6 +462,19 @@ async function analyzeWithGemini(dataUrl, apiKey, model = "gemini-2.5-flash") {
 
 /* ==================== UNIFIED CATALOG GENERATOR ==================== */
 
+async function analyzeViaServer(dataUrl, model = "gemini-2.5-flash") {
+  if (window.location.protocol === "file:") return null;
+  const res = await fetch("/api/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ image: dataUrl, model }),
+  });
+  if (!res.ok) return null;
+  const json = await res.json();
+  if (json.fallback || !json.result) return null;
+  return json.result;
+}
+
 export async function analyzeGarmentImage({
   dataUrl,
   fileName = "",
@@ -474,7 +487,13 @@ export async function analyzeGarmentImage({
   const nameHint = inferFromFilename(fileName);
 
   let aiResult = null;
-  if (settings.geminiApiKey && settings.geminiApiKey.trim().length > 10) {
+  try {
+    aiResult = await analyzeViaServer(dataUrl, settings.geminiModel || "gemini-2.5-flash");
+  } catch {
+    // ignore server unavailability
+  }
+
+  if (!aiResult && settings.geminiApiKey && settings.geminiApiKey.trim().length > 10) {
     try {
       aiResult = await analyzeWithGemini(
         dataUrl,
