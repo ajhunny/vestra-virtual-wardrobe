@@ -330,7 +330,55 @@ function renderAll() {
   renderCatalog();
   renderOutfitBuilder();
   renderSavedOutfits();
+  restoreSavedPackingList();
   renderInsights();
+}
+
+function renderPackingList(tripName, itemIds, packedIds = []) {
+  const grid = $("packingListGrid");
+  if (!grid) return;
+  const packedSet = new Set(packedIds);
+  const items = itemIds.map((id) => state.items.find((i) => i.id === id)).filter(Boolean);
+  if (!items.length) {
+    grid.innerHTML = `<p style="color:var(--ink-muted)">Add clothes to your catalog to generate a packing list.</p>`;
+    return;
+  }
+  const heading = tripName ? `<div style="grid-column:1/-1;margin-bottom:4px"><strong>${escapeHtml(tripName)}</strong> · <span style="color:var(--ink-muted)">${packedSet.size} of ${items.length} packed</span></div>` : "";
+  grid.innerHTML = heading + items.map((item) => `
+    <label class="packing-item ${packedSet.has(item.id) ? "is-packed" : ""}" data-pack-id="${escapeHtml(item.id)}">
+      <input type="checkbox" ${packedSet.has(item.id) ? "checked" : ""} />
+      <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" />
+      <div>
+        <strong style="display:block;font-size:13px">${escapeHtml(item.name)}</strong>
+        <span style="font-size:11.5px;color:var(--ink-muted)">${escapeHtml(item.category)} · ${escapeHtml(item.colorName || "")}</span>
+      </div>
+    </label>
+  `).join("");
+  grid.querySelectorAll(".packing-item input[type='checkbox']").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      const id = cb.closest(".packing-item").dataset.packId;
+      cb.closest(".packing-item").classList.toggle("is-packed", cb.checked);
+      const cur = loadPackingState() || { tripName, days: Number($("packingDaysInput").value) || 4, vibe: $("packingVibeSelect").value, itemIds, packedIds: [] };
+      const set = new Set(cur.packedIds || []);
+      if (cb.checked) set.add(id); else set.delete(id);
+      cur.packedIds = [...set];
+      savePackingState(cur);
+      const countEl = grid.querySelector("span");
+      if (countEl && countEl.textContent.includes("of")) {
+        countEl.textContent = `${set.size} of ${items.length} packed`;
+      }
+    });
+  });
+}
+
+function restoreSavedPackingList() {
+  const savedPack = loadPackingState();
+  if (savedPack && Array.isArray(savedPack.itemIds)) {
+    if (savedPack.tripName && $("packingTripInput")) $("packingTripInput").value = savedPack.tripName;
+    if (savedPack.days && $("packingDaysInput")) $("packingDaysInput").value = savedPack.days;
+    if (savedPack.vibe && $("packingVibeSelect")) $("packingVibeSelect").value = savedPack.vibe;
+    renderPackingList(savedPack.tripName, savedPack.itemIds, savedPack.packedIds || []);
+  }
 }
 
 /* ==================== CATALOG RENDERING ==================== */
@@ -1583,42 +1631,6 @@ function bindEvents() {
     toast("Original photo restored.");
   });
 
-  const renderPackingList = (tripName, itemIds, packedIds = []) => {
-    const grid = $("packingListGrid");
-    const packedSet = new Set(packedIds);
-    const items = itemIds.map((id) => state.items.find((i) => i.id === id)).filter(Boolean);
-    if (!items.length) {
-      grid.innerHTML = `<p style="color:var(--ink-muted)">Add clothes to your catalog to generate a packing list.</p>`;
-      return;
-    }
-    const heading = tripName ? `<div style="grid-column:1/-1;margin-bottom:4px"><strong>${escapeHtml(tripName)}</strong> · <span style="color:var(--ink-muted)">${packedSet.size} of ${items.length} packed</span></div>` : "";
-    grid.innerHTML = heading + items.map((item) => `
-      <label class="packing-item ${packedSet.has(item.id) ? "is-packed" : ""}" data-pack-id="${escapeHtml(item.id)}">
-        <input type="checkbox" ${packedSet.has(item.id) ? "checked" : ""} />
-        <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" />
-        <div>
-          <strong style="display:block;font-size:13px">${escapeHtml(item.name)}</strong>
-          <span style="font-size:11.5px;color:var(--ink-muted)">${escapeHtml(item.category)} · ${escapeHtml(item.colorName || "")}</span>
-        </div>
-      </label>
-    `).join("");
-    grid.querySelectorAll(".packing-item input[type='checkbox']").forEach((cb) => {
-      cb.addEventListener("change", () => {
-        const id = cb.closest(".packing-item").dataset.packId;
-        cb.closest(".packing-item").classList.toggle("is-packed", cb.checked);
-        const cur = loadPackingState() || { tripName, days: Number($("packingDaysInput").value) || 4, vibe: $("packingVibeSelect").value, itemIds, packedIds: [] };
-        const set = new Set(cur.packedIds || []);
-        if (cb.checked) set.add(id); else set.delete(id);
-        cur.packedIds = [...set];
-        savePackingState(cur);
-        const countEl = grid.querySelector("span");
-        if (countEl && countEl.textContent.includes("of")) {
-          countEl.textContent = `${set.size} of ${items.length} packed`;
-        }
-      });
-    });
-  };
-
   const generatePackingList = () => {
     const tripName = $("packingTripInput").value.trim() || "Trip Checklist";
     const days = Math.max(1, Math.min(30, Number($("packingDaysInput").value) || 4));
@@ -1639,13 +1651,6 @@ function bindEvents() {
   };
   $("generatePackingBtn").addEventListener("click", () => { generatePackingList(); toast("Packing list saved!"); });
   $("printPackingBtn").addEventListener("click", () => window.print());
-  const savedPack = loadPackingState();
-  if (savedPack && Array.isArray(savedPack.itemIds)) {
-    if (savedPack.tripName) $("packingTripInput").value = savedPack.tripName;
-    if (savedPack.days) $("packingDaysInput").value = savedPack.days;
-    if (savedPack.vibe) $("packingVibeSelect").value = savedPack.vibe;
-    renderPackingList(savedPack.tripName, savedPack.itemIds, savedPack.packedIds || []);
-  }
   $("saveOutfitBtn").addEventListener("click", handleSaveOutfit);
   $("clearOutfitSlotsBtn").addEventListener("click", () => {
     Object.keys(state.outfitDraft).forEach((k) => (state.outfitDraft[k] = null));
