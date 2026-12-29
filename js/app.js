@@ -1,0 +1,1280 @@
+/* ============================================================
+   Vestra — Virtual Wardrobe & Clothing Catalog Controller
+   ============================================================ */
+
+import {
+  getAllItems,
+  saveItem,
+  saveItemsBulk,
+  deleteItemById,
+  clearAllItems,
+  getAllOutfits,
+  saveOutfit,
+  deleteOutfitById,
+  clearAllOutfits,
+  loadSettings,
+  saveSettings,
+  generateId,
+} from "./store.js";
+import { createDemoItems } from "./demo-data.js";
+import {
+  fileToResizedDataUrl,
+  extractVideoKeyframes,
+  analyzeGarmentImage,
+} from "./vision.js";
+
+const CATEGORIES = ["All", "Tops", "Bottoms", "Outerwear", "Dresses", "Footwear", "Accessories"];
+const OUTFIT_SLOTS = [
+  { key: "Outerwear", label: "Outerwear" },
+  { key: "Tops", label: "Top" },
+  { key: "Bottoms", label: "Bottom" },
+  { key: "Dresses", label: "Dress" },
+  { key: "Footwear", label: "Footwear" },
+  { key: "Accessories", label: "Accessory" },
+];
+
+const state = {
+  items: [],
+  outfits: [],
+  settings: loadSettings(),
+  view: "catalog",
+  layout: "grid",
+  filters: {
+    search: "",
+    category: "All",
+    season: "all",
+    color: "all",
+    favoritesOnly: false,
+    sort: "newest",
+  },
+  staged: [],
+  activeItemId: null,
+  outfitDraft: {
+    Outerwear: null,
+    Tops: null,
+    Bottoms: null,
+    Dresses: null,
+    Footwear: null,
+    Accessories: null,
+  },
+  pickerCategory: "all",
+};
+
+/* ==================== HELPERS ==================== */
+
+const $ = (id) => document.getElementById(id);
+
+function escapeHtml(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function toast(message) {
+  const container = $("toastContainer");
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = "0";
+    el.style.transform = "translateY(8px)";
+    el.style.transition = "all 0.2s ease";
+    setTimeout(() => el.remove(), 220);
+  }, 2600);
+}
+
+function openModal(id) {
+  const el = $(id);
+  if (el) el.hidden = false;
+  document.body.style.overflow = "hidden";
+}
+
+function closeModal(id) {
+  const el = $(id);
+  if (el) el.hidden = true;
+  const anyOpen = document.querySelector(".modal-backdrop:not([hidden]), .drawer-backdrop:not([hidden])");
+  if (!anyOpen) document.body.style.overflow = "";
+}
+
+function isAiEnabled() {
+  return Boolean(state.settings.geminiApiKey && state.settings.geminiApiKey.trim().length > 10);
+}
+
+function updateAiIndicators() {
+  const ai = isAiEnabled();
+  $("aiStatusDot").classList.toggle("is-ai", ai);
+  $("aiStatusDot").title = ai
+    ? `Gemini AI Vision (${state.settings.geminiModel})`
+    : "Local Vision Mode (offline)";
+  $("uploadAiModePill").classList.toggle("is-ai", ai);
+  $("uploadAiModeText").textContent = ai
+    ? `Gemini AI (${state.settings.geminiModel})`
+    : "Local Vision";
+}
+
+/* ==================== INITIALIZATION ==================== */
+
+async function init() {
+  bindEvents();
+  updateAiIndicators();
+
+  try {
+    state.items = await getAllItems();
+    state.outfits = await getAllOutfits();
+
+    if (!state.settings.initialized && state.items.length === 0) {
+      const demo = createDemoItems();
+      await saveItemsBulk(demo);
+      state.items = await getAllItems();
+      state.settings = saveSettings({ initialized: true });
+    }
+  } catch (err) {
+    console.warn("IndexedDB fallback:", err);
+    if (state.items.length === 0) {
+      state.items = createDemoItems();
+    }
+    toast("Storage unavailable — running in temporary session mode.");
+  }
+
+  renderAll();
+}
+
+function renderAll() {
+  renderHeroStats();
+  renderDemoBanner();
+  renderColorFilterOptions();
+  renderCategoryPills();
+  renderCatalog();
+  renderOutfitBuilder();
+  renderSavedOutfits();
+  renderInsights();
+}
+
+/* ==================== CATALOG RENDERING ==================== */
+
+function getFilteredItems() {
+  const { search, category, season, color, favoritesOnly, sort } = state.filters;
+  const q = search.trim().toLowerCase();
+
+  let list = state.items.filter((item) => {
+    if (category !== "All" && item.category !== category) return false;
+    if (season !== "all" && item.season !== season) return false;
+    if (color !== "all" && item.colorName !== color) return false;
+    if (favoritesOnly && !item.favorite) return false;
+    if (q) {
+      const haystack = [
+        item.name,
+        item.category,
+        item.subcategory,
+        item.colorName,
+        item.fabric,
+        item.pattern,
+        item.brand,
+        item.season,
+        item.formality,
+        item.notes,
+        ...(item.tags || []),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(q)) return false;
+    }
+    return true;
+  });
+
+  switch (sort) {
+    case "name":
+      list.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+      break;
+    case "category":
+      list.sort((a, b) => (a.category || "").localeCompare(b.category || "") || (a.name || "").localeCompare(b.name || ""));
+      break;
+    case "mostWorn":
+      list.sort((a, b) => (b.wearCount || 0) - (a.wearCount || 0));
+      break;
+    case "color":
+      list.sort((a, b) => (a.colorName || "").localeCompare(b.colorName || ""));
+      break;
+    default:
+      list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+
+  return list;
+}
+
+function renderHeroStats() {
+  const total = state.items.length;
+  const totalWears = state.items.reduce((sum, i) => sum + (Number(i.wearCount) || 0), 0);
+  const saved = state.items.filter((i) => i.favorite).length;
+
+  $("heroStats").innerHTML = `
+    <div class="hero-stat">
+      <span class="hero-stat-val">${total}</span>
+      <span class="hero-stat-label">Pieces</span>
+    </div>
+    <div class="hero-stat">
+      <span class="hero-stat-val">${saved}</span>
+      <span class="hero-stat-label">Saved</span>
+    </div>
+    <div class="hero-stat">
+      <span class="hero-stat-val">${totalWears}</span>
+      <span class="hero-stat-label">Total Wears</span>
+    </div>
+  `;
+}
+
+function renderDemoBanner() {
+  const hasDemo = state.items.some((i) => i.isDemo);
+  $("demoBanner").hidden = !hasDemo;
+}
+
+function renderColorFilterOptions() {
+  const select = $("colorFilter");
+  const current = state.filters.color;
+  const colors = [...new Set(state.items.map((i) => i.colorName).filter(Boolean))].sort();
+  select.innerHTML = `<option value="all">All colors</option>` + colors
+    .map((c) => `<option value="${escapeHtml(c)}" ${c === current ? "selected" : ""}>${escapeHtml(c)}</option>`)
+    .join("");
+}
+
+function renderCategoryPills() {
+  const bar = $("categoryBar");
+  const counts = { All: state.items.length };
+  for (const item of state.items) {
+    counts[item.category] = (counts[item.category] || 0) + 1;
+  }
+
+  bar.innerHTML = CATEGORIES.map((cat) => {
+    const active = state.filters.category === cat ? "is-active" : "";
+    const count = counts[cat] || 0;
+    return `
+      <button class="cat-pill ${active}" data-cat="${escapeHtml(cat)}" role="tab" aria-selected="${cat === state.filters.category}">
+        <span>${escapeHtml(cat)}</span>
+        <span class="pill-count">${count}</span>
+      </button>
+    `;
+  }).join("");
+
+  bar.querySelectorAll(".cat-pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.filters.category = btn.dataset.cat;
+      renderCategoryPills();
+      renderCatalog();
+    });
+  });
+}
+
+function renderCatalog() {
+  const container = $("catalogContainer");
+  const empty = $("emptyState");
+  const filterStatus = $("filterStatus");
+  const items = getFilteredItems();
+
+  const hasActiveFilter =
+    Boolean(state.filters.search.trim()) ||
+    state.filters.category !== "All" ||
+    state.filters.season !== "all" ||
+    state.filters.color !== "all" ||
+    state.filters.favoritesOnly;
+
+  filterStatus.hidden = !hasActiveFilter;
+  if (hasActiveFilter) {
+    $("filterStatusText").textContent = `Showing ${items.length} of ${state.items.length} pieces`;
+  }
+
+  if (items.length === 0) {
+    container.innerHTML = "";
+    container.hidden = true;
+    empty.hidden = false;
+    $("emptyResetBtn").hidden = !hasActiveFilter;
+    $("emptyStateTitle").textContent =
+      state.items.length === 0 ? "Your wardrobe catalog is empty" : "No pieces match your filters";
+    $("emptyStateDesc").textContent =
+      state.items.length === 0
+        ? "Upload photos or videos of your clothes to automatically generate your full catalog."
+        : "Try adjusting your search or clearing active filters.";
+    $("restoreDemoBtn").hidden = state.items.length > 0;
+    return;
+  }
+
+  container.hidden = false;
+  empty.hidden = true;
+  container.className = state.layout === "grid" ? "catalog-grid" : "catalog-list";
+
+  if (state.layout === "grid") {
+    container.innerHTML = items.map(renderCardHtml).join("");
+  } else {
+    container.innerHTML = items.map(renderRowHtml).join("");
+  }
+
+  container.querySelectorAll("[data-item-id]").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      if (e.target.closest(".card-fav-btn")) return;
+      openItemDrawer(el.dataset.itemId);
+    });
+  });
+
+  container.querySelectorAll(".card-fav-btn").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      await toggleFavorite(btn.dataset.favId);
+    });
+  });
+}
+
+function renderCardHtml(item) {
+  const tags = (item.tags || []).slice(0, 2);
+  const videoBadge =
+    item.sourceType === "video"
+      ? `<span class="mini-badge is-video">Video${item.sourceTimestamp ? ` · ${escapeHtml(item.sourceTimestamp)}` : ""}</span>`
+      : "";
+  const aiBadge = item.aiAnalyzed ? `<span class="mini-badge">AI</span>` : "";
+
+  return `
+    <article class="garment-card" data-item-id="${escapeHtml(item.id)}">
+      <div class="garment-media">
+        <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" loading="lazy" />
+        <div class="card-badge-top-left">${videoBadge}${aiBadge}</div>
+        <button class="card-fav-btn ${item.favorite ? "is-active" : ""}" data-fav-id="${escapeHtml(item.id)}" aria-label="${item.favorite ? "Remove from saved" : "Save item"}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20.5s-7.5-4.7-9.2-9.2C1.6 8 3.6 4.8 7 4.8c2 0 3.5 1.1 5 2.8 1.5-1.7 3-2.8 5-2.8 3.4 0 5.4 3.2 4.2 6.5-1.7 4.5-9.2 9.2-9.2 9.2Z" />
+          </svg>
+        </button>
+      </div>
+      <div class="garment-info">
+        <div class="garment-title-row">
+          <h3 class="garment-title">${escapeHtml(item.name)}</h3>
+          <span class="swatch-dot" style="background:${escapeHtml(item.colorHex || "#ccc")}" title="${escapeHtml(item.colorName || "")}"></span>
+        </div>
+        <div class="garment-meta">
+          <span>${escapeHtml(item.category)}${item.brand ? ` · ${escapeHtml(item.brand)}` : ""}</span>
+          <span>${item.wearCount || 0}× worn</span>
+        </div>
+        <div class="garment-tags-row">
+          <span class="tag-chip">${escapeHtml(item.season || "All-Season")}</span>
+          ${tags.map((t) => `<span class="tag-chip">${escapeHtml(t)}</span>`).join("")}
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderRowHtml(item) {
+  return `
+    <div class="garment-row" data-item-id="${escapeHtml(item.id)}">
+      <img class="row-thumb" src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" loading="lazy" />
+      <div>
+        <div class="row-name">${escapeHtml(item.name)}</div>
+        <div class="row-sub">${escapeHtml(item.subcategory || item.category)}${item.brand ? ` · ${escapeHtml(item.brand)}` : ""}</div>
+      </div>
+      <span class="row-hide-sm">${escapeHtml(item.category)}</span>
+      <span class="row-color"><span class="swatch-dot" style="background:${escapeHtml(item.colorHex || "#ccc")}"></span>${escapeHtml(item.colorName || "—")}</span>
+      <span class="row-hide-sm">${escapeHtml(item.season || "All-Season")}</span>
+      <span class="row-hide-sm">${item.wearCount || 0}×</span>
+      <button class="card-fav-btn ${item.favorite ? "is-active" : ""}" style="position:static" data-fav-id="${escapeHtml(item.id)}" aria-label="Toggle favorite">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20.5s-7.5-4.7-9.2-9.2C1.6 8 3.6 4.8 7 4.8c2 0 3.5 1.1 5 2.8 1.5-1.7 3-2.8 5-2.8 3.4 0 5.4 3.2 4.2 6.5-1.7 4.5-9.2 9.2-9.2 9.2Z" />
+        </svg>
+      </button>
+    </div>
+  `;
+}
+
+/* ==================== UPLOAD & PROCESSING PIPELINE ==================== */
+
+function showUploadStep(step) {
+  $("uploadStepSelect").hidden = step !== "select";
+  $("uploadStepProcessing").hidden = step !== "processing";
+  $("uploadStepReview").hidden = step !== "review";
+  $("commitStagedBtn").hidden = step !== "review";
+}
+
+function openUploadFlow(append = false) {
+  if (!append) {
+    state.staged = [];
+  }
+  showUploadStep(state.staged.length > 0 && append ? "review" : "select");
+  updateAiIndicators();
+  openModal("uploadModal");
+}
+
+async function handleIncomingFiles(fileList) {
+  const files = Array.from(fileList || []).filter(
+    (f) => f.type.startsWith("image/") || f.type.startsWith("video/")
+  );
+
+  if (files.length === 0) {
+    toast("Please choose image or video files.");
+    return;
+  }
+
+  openModal("uploadModal");
+  showUploadStep("processing");
+
+  const maxFrames = Number($("videoFrameCount").value) || 10;
+  const skipDuplicates = $("skipDuplicateFrames").checked;
+  const progressBar = $("processingProgressBar");
+  const progressText = $("processingProgressText");
+  const procTitle = $("processingTitle");
+  const procSub = $("processingSubtitle");
+
+  const setProgress = (pct, title, sub) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    progressBar.style.width = `${clamped}%`;
+    progressText.textContent = `${clamped}%`;
+    if (title) procTitle.textContent = title;
+    if (sub) procSub.textContent = sub;
+  };
+
+  const candidates = [];
+
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const basePct = (i / files.length) * 48;
+
+      if (file.type.startsWith("video/")) {
+        setProgress(basePct, `Scanning video: ${file.name}`, "Extracting crisp unique keyframes...");
+        const frames = await extractVideoKeyframes(file, maxFrames, skipDuplicates, (fp) => {
+          setProgress(basePct + fp * (48 / files.length));
+        });
+        frames.forEach((f, idx) => {
+          candidates.push({
+            dataUrl: f.dataUrl,
+            fileName: file.name,
+            sourceType: "video",
+            sourceTimestamp: f.timestamp,
+            indexLabel: idx + 1,
+          });
+        });
+      } else {
+        setProgress(basePct, `Preparing photo: ${file.name}`, "Optimizing image for catalog...");
+        const dataUrl = await fileToResizedDataUrl(file);
+        candidates.push({
+          dataUrl,
+          fileName: file.name,
+          sourceType: "photo",
+          sourceTimestamp: null,
+          indexLabel: i + 1,
+        });
+      }
+    }
+
+    if (candidates.length === 0) {
+      toast("No usable frames found. Try another photo or video.");
+      showUploadStep("select");
+      return;
+    }
+
+    const aiLabel = isAiEnabled() ? "with Gemini AI Vision..." : "detecting colors, patterns & categories...";
+    const newlyStaged = [];
+
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      setProgress(
+        50 + ((i + 1) / candidates.length) * 50,
+        `Cataloging piece ${i + 1} of ${candidates.length}`,
+        aiLabel
+      );
+      const analyzed = await analyzeGarmentImage({
+        dataUrl: c.dataUrl,
+        fileName: c.fileName,
+        sourceType: c.sourceType,
+        sourceTimestamp: c.sourceTimestamp,
+        settings: state.settings,
+        indexLabel: c.indexLabel,
+      });
+      newlyStaged.push(analyzed);
+    }
+
+    state.staged = [...state.staged, ...newlyStaged];
+    renderStagedReview();
+    showUploadStep("review");
+  } catch (err) {
+    console.error("Media processing error:", err);
+    toast(`Error processing file: ${err.message || "Unsupported format"}`);
+    showUploadStep(state.staged.length ? "review" : "select");
+  }
+}
+
+function renderStagedReview() {
+  const list = $("stagedList");
+  const selectedCount = state.staged.filter((s) => s.selected).length;
+  $("reviewCountLabel").textContent = `${selectedCount} of ${state.staged.length} items selected`;
+  $("commitStagedBtn").textContent =
+    selectedCount > 0 ? `Add ${selectedCount} to Catalog` : "Select items to add";
+  $("commitStagedBtn").disabled = selectedCount === 0;
+
+  list.innerHTML = state.staged
+    .map(
+      (item, idx) => `
+      <div class="staged-card ${item.selected ? "is-selected" : ""}" data-staged-idx="${idx}">
+        <div class="staged-media">
+          <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" />
+          <input type="checkbox" class="staged-check" data-idx="${idx}" ${item.selected ? "checked" : ""} aria-label="Include item" />
+          <span class="staged-source-badge">
+            ${item.sourceType === "video" ? `Video ${escapeHtml(item.sourceTimestamp || "")}` : "Photo"}${item.aiAnalyzed ? " · AI" : ""}
+          </span>
+        </div>
+        <div class="staged-fields">
+          <input type="text" class="staged-name-input" data-idx="${idx}" value="${escapeHtml(item.name)}" aria-label="Item name" />
+          <select class="staged-cat-select" data-idx="${idx}" aria-label="Category">
+            ${CATEGORIES.filter((c) => c !== "All")
+              .map((c) => `<option value="${c}" ${item.category === c ? "selected" : ""}>${c}</option>`)
+              .join("")}
+          </select>
+          <div class="staged-color-row">
+            <span class="swatch-dot" style="background:${escapeHtml(item.colorHex)};margin-top:0"></span>
+            <span>${escapeHtml(item.colorName)} · ${escapeHtml(item.pattern)}</span>
+          </div>
+        </div>
+      </div>
+    `
+    )
+    .join("");
+
+  list.querySelectorAll(".staged-check").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      const idx = Number(cb.dataset.idx);
+      state.staged[idx].selected = cb.checked;
+      cb.closest(".staged-card").classList.toggle("is-selected", cb.checked);
+      updateStagedCount();
+    });
+  });
+
+  list.querySelectorAll(".staged-name-input").forEach((inp) => {
+    inp.addEventListener("input", () => {
+      state.staged[Number(inp.dataset.idx)].name = inp.value;
+    });
+  });
+
+  list.querySelectorAll(".staged-cat-select").forEach((sel) => {
+    sel.addEventListener("change", () => {
+      state.staged[Number(sel.dataset.idx)].category = sel.value;
+    });
+  });
+}
+
+function updateStagedCount() {
+  const selectedCount = state.staged.filter((s) => s.selected).length;
+  $("reviewCountLabel").textContent = `${selectedCount} of ${state.staged.length} items selected`;
+  $("commitStagedBtn").textContent =
+    selectedCount > 0 ? `Add ${selectedCount} to Catalog` : "Select items to add";
+  $("commitStagedBtn").disabled = selectedCount === 0;
+}
+
+async function commitStagedItems() {
+  const toAdd = state.staged
+    .filter((s) => s.selected)
+    .map(({ selected, ...rest }) => ({
+      ...rest,
+      name: (rest.name || "").trim() || `${rest.colorName} ${rest.category}`,
+    }));
+
+  if (!toAdd.length) return;
+
+  try {
+    await saveItemsBulk(toAdd);
+  } catch (err) {
+    console.warn("Save bulk fallback:", err);
+  }
+  state.items = [...toAdd, ...state.items].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  state.staged = [];
+  closeModal("uploadModal");
+  renderAll();
+  toast(`Added ${toAdd.length} ${toAdd.length === 1 ? "piece" : "pieces"} to your catalog!`);
+}
+
+/* ==================== ITEM DETAIL DRAWER ==================== */
+
+function openItemDrawer(id) {
+  const item = state.items.find((i) => i.id === id);
+  if (!item) return;
+
+  state.activeItemId = id;
+  $("drawerTitle").textContent = item.category;
+  $("drawerImage").src = item.image;
+  $("drawerFavBtn").classList.toggle("is-active", Boolean(item.favorite));
+  $("drawerWearCount").textContent = item.wearCount || 0;
+
+  const badges = [];
+  if (item.sourceType === "video") {
+    badges.push(`<span class="mini-badge is-video">Video${item.sourceTimestamp ? ` · ${escapeHtml(item.sourceTimestamp)}` : ""}</span>`);
+  }
+  if (item.aiAnalyzed) badges.push(`<span class="mini-badge">AI Cataloged</span>`);
+  if (item.isDemo) badges.push(`<span class="mini-badge">Sample</span>`);
+  $("drawerImageBadges").innerHTML = badges.join("");
+
+  $("editName").value = item.name || "";
+  $("editCategory").value = item.category || "Tops";
+  $("editSubcategory").value = item.subcategory || "";
+  $("editColorHex").value = /^#[0-9a-f]{6}$/i.test(item.colorHex || "") ? item.colorHex : "#b8b0a4";
+  $("editColorName").value = item.colorName || "";
+  $("editSeason").value = item.season || "All-Season";
+  $("editFabric").value = item.fabric || "";
+  $("editPattern").value = item.pattern || "Solid";
+  $("editFormality").value = item.formality || "Smart Casual";
+  $("editBrand").value = item.brand || "";
+  $("editSize").value = item.size || "";
+  $("editPrice").value = item.price !== "" && item.price !== undefined ? item.price : "";
+  $("editTags").value = (item.tags || []).join(", ");
+  $("editNotes").value = item.notes || "";
+
+  openModal("itemDrawer");
+}
+
+async function saveDrawerChanges(e) {
+  e.preventDefault();
+  const idx = state.items.findIndex((i) => i.id === state.activeItemId);
+  if (idx === -1) return;
+
+  const updated = {
+    ...state.items[idx],
+    name: $("editName").value.trim() || state.items[idx].name,
+    category: $("editCategory").value,
+    subcategory: $("editSubcategory").value.trim(),
+    colorHex: $("editColorHex").value,
+    colorName: $("editColorName").value.trim() || state.items[idx].colorName,
+    season: $("editSeason").value,
+    fabric: $("editFabric").value.trim(),
+    pattern: $("editPattern").value,
+    formality: $("editFormality").value,
+    brand: $("editBrand").value.trim(),
+    size: $("editSize").value.trim(),
+    price: $("editPrice").value ? Number($("editPrice").value) : "",
+    tags: $("editTags")
+      .value.split(",")
+      .map((t) => t.trim())
+      .filter(Boolean),
+    notes: $("editNotes").value.trim(),
+  };
+
+  state.items[idx] = updated;
+  try {
+    await saveItem(updated);
+  } catch {}
+  renderAll();
+  closeModal("itemDrawer");
+  toast("Garment updated.");
+}
+
+async function toggleFavorite(id) {
+  const idx = state.items.findIndex((i) => i.id === id);
+  if (idx === -1) return;
+  const updated = { ...state.items[idx], favorite: !state.items[idx].favorite };
+  state.items[idx] = updated;
+  try {
+    await saveItem(updated);
+  } catch {}
+  if (state.activeItemId === id) {
+    $("drawerFavBtn").classList.toggle("is-active", updated.favorite);
+  }
+  renderHeroStats();
+  renderCatalog();
+}
+
+/* ==================== OUTFIT STUDIO ==================== */
+
+function renderOutfitBuilder() {
+  const slotsEl = $("outfitSlots");
+  slotsEl.innerHTML = OUTFIT_SLOTS.map(({ key, label }) => {
+    const itemId = state.outfitDraft[key];
+    const item = itemId ? state.items.find((i) => i.id === itemId) : null;
+    if (item) {
+      return `
+        <div class="outfit-slot is-filled" data-slot="${key}">
+          <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" />
+          <button type="button" class="slot-remove" data-clear-slot="${key}" aria-label="Remove ${label}">&times;</button>
+          <span class="slot-caption">${escapeHtml(item.name)}</span>
+        </div>
+      `;
+    }
+    return `
+      <div class="outfit-slot" data-slot="${key}">
+        <span class="slot-label">${escapeHtml(label)}</span>
+      </div>
+    `;
+  }).join("");
+
+  slotsEl.querySelectorAll("[data-clear-slot]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.outfitDraft[btn.dataset.clearSlot] = null;
+      renderOutfitBuilder();
+    });
+  });
+
+  const picker = $("outfitPickerGrid");
+  const filtered =
+    state.pickerCategory === "all"
+      ? state.items
+      : state.items.filter((i) => i.category === state.pickerCategory);
+
+  const activeIds = new Set(Object.values(state.outfitDraft).filter(Boolean));
+  picker.innerHTML = filtered
+    .map(
+      (item) => `
+      <button type="button" class="picker-item ${activeIds.has(item.id) ? "is-selected" : ""}" data-pick-id="${escapeHtml(item.id)}">
+        <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" loading="lazy" />
+        <span>${escapeHtml(item.name)}</span>
+      </button>
+    `
+    )
+    .join("");
+
+  picker.querySelectorAll("[data-pick-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const item = state.items.find((i) => i.id === btn.dataset.pickId);
+      if (!item) return;
+      const slotKey = OUTFIT_SLOTS.some((s) => s.key === item.category) ? item.category : "Accessories";
+      state.outfitDraft[slotKey] = state.outfitDraft[slotKey] === item.id ? null : item.id;
+      renderOutfitBuilder();
+    });
+  });
+}
+
+function suggestRandomOutfit() {
+  if (state.items.length === 0) {
+    toast("Add some clothes first to generate outfits.");
+    return;
+  }
+  const pickOne = (cat) => {
+    const pool = state.items.filter((i) => i.category === cat);
+    if (!pool.length) return null;
+    return pool[Math.floor(Math.random() * pool.length)].id;
+  };
+
+  const useDress = Math.random() < 0.25 && state.items.some((i) => i.category === "Dresses");
+  state.outfitDraft = {
+    Outerwear: Math.random() < 0.75 ? pickOne("Outerwear") : null,
+    Tops: useDress ? null : pickOne("Tops"),
+    Bottoms: useDress ? null : pickOne("Bottoms"),
+    Dresses: useDress ? pickOne("Dresses") : null,
+    Footwear: pickOne("Footwear"),
+    Accessories: pickOne("Accessories"),
+  };
+
+  const titles = ["Effortless Edit", "Clean Silhouette", "Weekend Uniform", "Studio Classic", "Modern Neutral", "City Walk"];
+  $("outfitNameInput").value = titles[Math.floor(Math.random() * titles.length)];
+  renderOutfitBuilder();
+  toast("Suggested a fresh outfit combination.");
+}
+
+async function handleSaveOutfit() {
+  const itemIds = Object.values(state.outfitDraft).filter(Boolean);
+  if (itemIds.length < 2) {
+    toast("Pick at least 2 pieces to save an outfit.");
+    return;
+  }
+
+  const outfit = {
+    id: generateId("outfit"),
+    name: $("outfitNameInput").value.trim() || "Untitled Outfit",
+    occasion: $("outfitOccasionSelect").value,
+    itemIds,
+    createdAt: Date.now(),
+  };
+
+  try {
+    await saveOutfit(outfit);
+  } catch {}
+  state.outfits.unshift(outfit);
+  renderSavedOutfits();
+  toast(`Saved outfit "${outfit.name}".`);
+}
+
+function renderSavedOutfits() {
+  $("savedOutfitsCount").textContent = state.outfits.length;
+  const grid = $("savedOutfitsGrid");
+
+  if (!state.outfits.length) {
+    grid.innerHTML = `<p style="color:var(--ink-muted)">No saved outfits yet. Pick pieces above or click <strong>Suggest Outfit</strong>.</p>`;
+    return;
+  }
+
+  grid.innerHTML = state.outfits
+    .map((o) => {
+      const thumbs = o.itemIds
+        .map((id) => state.items.find((i) => i.id === id))
+        .filter(Boolean)
+        .slice(0, 6);
+      return `
+        <article class="saved-outfit-card">
+          <div class="outfit-collage">
+            ${thumbs.map((i) => `<img src="${escapeHtml(i.image)}" alt="${escapeHtml(i.name)}" />`).join("")}
+          </div>
+          <div class="saved-outfit-meta">
+            <div>
+              <strong>${escapeHtml(o.name)}</strong>
+              <div><span>${escapeHtml(o.occasion)} · ${thumbs.length} pieces</span></div>
+            </div>
+            <button type="button" class="btn btn-danger-ghost btn-sm" data-del-outfit="${escapeHtml(o.id)}">Remove</button>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  grid.querySelectorAll("[data-del-outfit]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.delOutfit;
+      state.outfits = state.outfits.filter((o) => o.id !== id);
+      try {
+        await deleteOutfitById(id);
+      } catch {}
+      renderSavedOutfits();
+      toast("Outfit removed.");
+    });
+  });
+}
+
+/* ==================== INSIGHTS VIEW ==================== */
+
+function renderInsights() {
+  const total = state.items.length;
+  const totalValue = state.items.reduce((s, i) => s + (Number(i.price) || 0), 0);
+  const totalWears = state.items.reduce((s, i) => s + (Number(i.wearCount) || 0), 0);
+  const videoCount = state.items.filter((i) => i.sourceType === "video").length;
+
+  $("insightsKpis").innerHTML = `
+    <div class="kpi-card">
+      <div class="kpi-label">Total Pieces</div>
+      <div class="kpi-value">${total}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Est. Wardrobe Value</div>
+      <div class="kpi-value">$${totalValue.toLocaleString()}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Total Wears Logged</div>
+      <div class="kpi-value">${totalWears}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">From Videos</div>
+      <div class="kpi-value">${videoCount}</div>
+    </div>
+  `;
+
+  // Category chart
+  const catCounts = {};
+  for (const item of state.items) {
+    catCounts[item.category] = (catCounts[item.category] || 0) + 1;
+  }
+  const catEntries = Object.entries(catCounts).sort((a, b) => b[1] - a[1]);
+  const maxCat = catEntries[0]?.[1] || 1;
+  $("categoryChart").innerHTML = catEntries.length
+    ? catEntries
+        .map(
+          ([label, val]) => `
+        <div class="bar-row">
+          <span>${escapeHtml(label)}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:${(val / maxCat) * 100}%"></div></div>
+          <span class="bar-val">${val}</span>
+        </div>
+      `
+        )
+        .join("")
+    : `<p style="color:var(--ink-muted)">No items yet.</p>`;
+
+  // Color palette
+  const colorMap = new Map();
+  for (const item of state.items) {
+    const key = item.colorName || "Other";
+    const existing = colorMap.get(key) || { count: 0, hex: item.colorHex || "#ccc" };
+    existing.count++;
+    colorMap.set(key, existing);
+  }
+  $("colorPaletteChart").innerHTML = [...colorMap.entries()]
+    .sort((a, b) => b[1].count - a[1].count)
+    .map(
+      ([name, info]) => `
+      <span class="palette-chip">
+        <span class="swatch-dot" style="background:${escapeHtml(info.hex)}"></span>
+        <span>${escapeHtml(name)}</span>
+        <strong style="color:var(--ink-muted)">${info.count}</strong>
+      </span>
+    `
+    )
+    .join("");
+
+  // Season chart
+  const seasonCounts = {};
+  for (const item of state.items) {
+    const s = item.season || "All-Season";
+    seasonCounts[s] = (seasonCounts[s] || 0) + 1;
+  }
+  const seasonEntries = Object.entries(seasonCounts).sort((a, b) => b[1] - a[1]);
+  const maxSeason = seasonEntries[0]?.[1] || 1;
+  $("seasonChart").innerHTML = seasonEntries
+    .map(
+      ([label, val]) => `
+      <div class="bar-row">
+        <span>${escapeHtml(label)}</span>
+        <div class="bar-track"><div class="bar-fill" style="width:${(val / maxSeason) * 100}%;background:var(--sage)"></div></div>
+        <span class="bar-val">${val}</span>
+      </div>
+    `
+    )
+    .join("");
+
+  // Most worn
+  const topWorn = [...state.items].sort((a, b) => (b.wearCount || 0) - (a.wearCount || 0)).slice(0, 5);
+  $("mostWornList").innerHTML = topWorn.length
+    ? topWorn
+        .map(
+          (i) => `
+        <div class="top-worn-row" data-open-id="${escapeHtml(i.id)}">
+          <img src="${escapeHtml(i.image)}" alt="${escapeHtml(i.name)}" />
+          <div class="top-worn-info">
+            <strong>${escapeHtml(i.name)}</strong>
+            <span>${escapeHtml(i.category)} · ${escapeHtml(i.colorName || "")}</span>
+          </div>
+          <span class="wear-pill">${i.wearCount || 0}×</span>
+        </div>
+      `
+        )
+        .join("")
+    : `<p style="color:var(--ink-muted)">Log wears on any garment to see favorites here.</p>`;
+
+  $("mostWornList").querySelectorAll("[data-open-id]").forEach((row) => {
+    row.addEventListener("click", () => openItemDrawer(row.dataset.openId));
+  });
+}
+
+/* ==================== EXPORT / IMPORT ==================== */
+
+function downloadFile(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportCsv() {
+  const cols = ["Name", "Category", "Subcategory", "Color", "Fabric", "Pattern", "Season", "Formality", "Brand", "Size", "Price", "WearCount", "Tags", "Notes"];
+  const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = state.items.map((i) => [
+    i.name, i.category, i.subcategory, i.colorName, i.fabric, i.pattern, i.season, i.formality,
+    i.brand, i.size, i.price, i.wearCount || 0, (i.tags || []).join("; "), i.notes,
+  ].map(esc).join(","));
+  downloadFile("vestra-wardrobe-catalog.csv", [cols.join(","), ...rows].join("\n"), "text/csv;charset=utf-8;");
+  toast("Exported catalog CSV.");
+}
+
+function exportJson() {
+  const payload = JSON.stringify({ app: "Vestra", exportedAt: new Date().toISOString(), items: state.items, outfits: state.outfits }, null, 2);
+  downloadFile("vestra-wardrobe-backup.json", payload, "application/json");
+  toast("Downloaded JSON backup.");
+}
+
+async function importJson(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+    const items = Array.isArray(data.items) ? data.items : Array.isArray(data) ? data : [];
+    if (!items.length) {
+      toast("No catalog items found in JSON file.");
+      return;
+    }
+    await saveItemsBulk(items);
+    state.items = await getAllItems();
+    renderAll();
+    toast(`Imported ${items.length} pieces.`);
+  } catch (err) {
+    toast("Invalid JSON backup file.");
+  }
+}
+
+/* ==================== EVENT BINDINGS ==================== */
+
+function bindEvents() {
+  // Navigation tabs
+  document.querySelectorAll(".nav-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      const target = tab.dataset.view;
+      state.view = target;
+      document.querySelectorAll(".nav-tab").forEach((t) => {
+        const active = t.dataset.view === target;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-selected", active);
+      });
+      document.querySelectorAll(".view").forEach((v) => v.classList.toggle("is-active", v.id === `view-${target}`));
+      if (target === "insights") renderInsights();
+      if (target === "outfits") {
+        renderOutfitBuilder();
+        renderSavedOutfits();
+      }
+    });
+  });
+
+  // Close modal / drawer buttons & backdrop click
+  document.querySelectorAll("[data-close]").forEach((btn) => {
+    btn.addEventListener("click", () => closeModal(btn.dataset.close));
+  });
+  document.querySelectorAll(".modal-backdrop, .drawer-backdrop").forEach((bd) => {
+    bd.addEventListener("click", (e) => {
+      if (e.target === bd) closeModal(bd.id);
+    });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      ["uploadModal", "itemDrawer", "settingsModal"].forEach((id) => {
+        if (!$(id).hidden) closeModal(id);
+      });
+    }
+  });
+
+  // Upload triggers
+  ["openUploadBtn", "bannerUploadBtn", "emptyUploadBtn"].forEach((id) => {
+    $(id).addEventListener("click", () => openUploadFlow(false));
+  });
+  $("chooseFilesBtn").addEventListener("click", () => $("fileUploadInput").click());
+  $("takePhotoBtn").addEventListener("click", () => $("cameraInput").click());
+  $("addMoreMediaBtn").addEventListener("click", () => showUploadStep("select"));
+  $("fileUploadInput").addEventListener("change", (e) => {
+    handleIncomingFiles(e.target.files);
+    e.target.value = "";
+  });
+  $("cameraInput").addEventListener("change", (e) => {
+    handleIncomingFiles(e.target.files);
+    e.target.value = "";
+  });
+
+  // Drag & drop on quick strip and modal dropzone
+  const wireDropzone = (el, clickOpens = false) => {
+    if (clickOpens) {
+      el.addEventListener("click", () => openUploadFlow(false));
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openUploadFlow(false);
+        }
+      });
+    }
+    ["dragenter", "dragover"].forEach((evt) =>
+      el.addEventListener(evt, (e) => {
+        e.preventDefault();
+        el.classList.add("is-dragover");
+      })
+    );
+    ["dragleave", "drop"].forEach((evt) =>
+      el.addEventListener(evt, (e) => {
+        e.preventDefault();
+        el.classList.remove("is-dragover");
+      })
+    );
+    el.addEventListener("drop", (e) => handleIncomingFiles(e.dataTransfer.files));
+  };
+  wireDropzone($("quickDropzone"), true);
+  wireDropzone($("modalDropzone"), false);
+
+  // Staged review controls
+  $("selectAllStagedBtn").addEventListener("click", () => {
+    state.staged.forEach((s) => (s.selected = true));
+    renderStagedReview();
+  });
+  $("deselectAllStagedBtn").addEventListener("click", () => {
+    state.staged.forEach((s) => (s.selected = false));
+    renderStagedReview();
+  });
+  $("commitStagedBtn").addEventListener("click", commitStagedItems);
+
+  // Search & Filters
+  $("searchInput").addEventListener("input", (e) => {
+    state.filters.search = e.target.value;
+    $("searchClearBtn").hidden = !e.target.value;
+    renderCatalog();
+  });
+  $("searchClearBtn").addEventListener("click", () => {
+    $("searchInput").value = "";
+    state.filters.search = "";
+    $("searchClearBtn").hidden = true;
+    renderCatalog();
+  });
+  $("seasonFilter").addEventListener("change", (e) => {
+    state.filters.season = e.target.value;
+    renderCatalog();
+  });
+  $("colorFilter").addEventListener("change", (e) => {
+    state.filters.color = e.target.value;
+    renderCatalog();
+  });
+  $("sortSelect").addEventListener("change", (e) => {
+    state.filters.sort = e.target.value;
+    renderCatalog();
+  });
+  $("favoritesOnlyBtn").addEventListener("click", (e) => {
+    state.filters.favoritesOnly = !state.filters.favoritesOnly;
+    e.currentTarget.classList.toggle("is-active", state.filters.favoritesOnly);
+    e.currentTarget.setAttribute("aria-pressed", state.filters.favoritesOnly);
+    renderCatalog();
+  });
+
+  const resetFilters = () => {
+    state.filters = { search: "", category: "All", season: "all", color: "all", favoritesOnly: false, sort: "newest" };
+    $("searchInput").value = "";
+    $("searchClearBtn").hidden = true;
+    $("seasonFilter").value = "all";
+    $("colorFilter").value = "all";
+    $("sortSelect").value = "newest";
+    $("favoritesOnlyBtn").classList.remove("is-active");
+    renderCategoryPills();
+    renderCatalog();
+  };
+  $("resetFiltersBtn").addEventListener("click", resetFilters);
+  $("emptyResetBtn").addEventListener("click", resetFilters);
+
+  // Layout toggle
+  document.querySelectorAll(".view-toggle-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.layout = btn.dataset.layout;
+      document.querySelectorAll(".view-toggle-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
+      renderCatalog();
+    });
+  });
+
+  // Demo controls
+  $("clearDemoBtn").addEventListener("click", async () => {
+    const remaining = state.items.filter((i) => !i.isDemo);
+    for (const d of state.items.filter((i) => i.isDemo)) {
+      try {
+        await deleteItemById(d.id);
+      } catch {}
+    }
+    state.items = remaining;
+    renderAll();
+    toast("Sample items cleared.");
+  });
+  const restoreDemo = async () => {
+    const demo = createDemoItems();
+    try {
+      await saveItemsBulk(demo);
+      state.items = await getAllItems();
+    } catch {
+      state.items = [...demo, ...state.items];
+    }
+    renderAll();
+    toast("Loaded starter sample catalog.");
+  };
+  $("restoreDemoBtn").addEventListener("click", restoreDemo);
+
+  // Drawer actions
+  $("itemEditForm").addEventListener("submit", saveDrawerChanges);
+  $("drawerFavBtn").addEventListener("click", () => state.activeItemId && toggleFavorite(state.activeItemId));
+  $("logWearBtn").addEventListener("click", async () => {
+    const idx = state.items.findIndex((i) => i.id === state.activeItemId);
+    if (idx === -1) return;
+    state.items[idx] = { ...state.items[idx], wearCount: (state.items[idx].wearCount || 0) + 1 };
+    $("drawerWearCount").textContent = state.items[idx].wearCount;
+    try {
+      await saveItem(state.items[idx]);
+    } catch {}
+    renderHeroStats();
+    renderCatalog();
+    toast("Wear logged!");
+  });
+  $("deleteItemBtn").addEventListener("click", async () => {
+    if (!state.activeItemId) return;
+    state.items = state.items.filter((i) => i.id !== state.activeItemId);
+    try {
+      await deleteItemById(state.activeItemId);
+    } catch {}
+    closeModal("itemDrawer");
+    renderAll();
+    toast("Item deleted from catalog.");
+  });
+  $("duplicateItemBtn").addEventListener("click", async () => {
+    const orig = state.items.find((i) => i.id === state.activeItemId);
+    if (!orig) return;
+    const copy = { ...orig, id: generateId("garment"), name: `${orig.name} (Copy)`, wearCount: 0, createdAt: Date.now() };
+    state.items.unshift(copy);
+    try {
+      await saveItem(copy);
+    } catch {}
+    renderAll();
+    openItemDrawer(copy.id);
+    toast("Duplicated item.");
+  });
+  $("replacePhotoInput").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !state.activeItemId) return;
+    try {
+      const dataUrl = await fileToResizedDataUrl(file);
+      const idx = state.items.findIndex((i) => i.id === state.activeItemId);
+      if (idx !== -1) {
+        state.items[idx].image = dataUrl;
+        $("drawerImage").src = dataUrl;
+        await saveItem(state.items[idx]);
+        renderCatalog();
+        toast("Photo updated.");
+      }
+    } catch {
+      toast("Could not update photo.");
+    }
+    e.target.value = "";
+  });
+
+  // Outfits
+  $("pickerCategorySelect").addEventListener("change", (e) => {
+    state.pickerCategory = e.target.value;
+    renderOutfitBuilder();
+  });
+  $("generateOutfitBtn").addEventListener("click", suggestRandomOutfit);
+  $("saveOutfitBtn").addEventListener("click", handleSaveOutfit);
+  $("clearOutfitSlotsBtn").addEventListener("click", () => {
+    Object.keys(state.outfitDraft).forEach((k) => (state.outfitDraft[k] = null));
+    renderOutfitBuilder();
+  });
+
+  // Export / Import / Print
+  $("exportCsvBtn").addEventListener("click", exportCsv);
+  $("exportJsonBtn").addEventListener("click", exportJson);
+  $("importJsonBtn").addEventListener("click", () => $("importJsonInput").click());
+  $("importJsonInput").addEventListener("change", (e) => {
+    importJson(e.target.files?.[0]);
+    e.target.value = "";
+  });
+  $("printCatalogBtn").addEventListener("click", () => window.print());
+
+  // Settings
+  $("openSettingsBtn").addEventListener("click", () => {
+    $("geminiApiKeyInput").value = state.settings.geminiApiKey || "";
+    $("geminiModelSelect").value = state.settings.geminiModel || "gemini-2.5-flash";
+    openModal("settingsModal");
+  });
+  $("saveSettingsBtn").addEventListener("click", () => {
+    state.settings = saveSettings({
+      geminiApiKey: $("geminiApiKeyInput").value.trim(),
+      geminiModel: $("geminiModelSelect").value,
+    });
+    updateAiIndicators();
+    closeModal("settingsModal");
+    toast(isAiEnabled() ? "Gemini AI Vision enabled!" : "Saved (Local Vision active).");
+  });
+  $("settingsRestoreDemoBtn").addEventListener("click", async () => {
+    await restoreDemo();
+    closeModal("settingsModal");
+  });
+  $("settingsWipeAllBtn").addEventListener("click", async () => {
+    if (!confirm("Delete all garments and saved outfits from your browser?")) return;
+    state.items = [];
+    state.outfits = [];
+    try {
+      await clearAllItems();
+      await clearAllOutfits();
+    } catch {}
+    renderAll();
+    closeModal("settingsModal");
+    toast("Wardrobe cleared.");
+  });
+}
+
+init();

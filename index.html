@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vestra — Virtual Wardrobe &amp; Clothing Catalog</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Editorial Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="#catalog" class="brand" id="brandLink" aria-label="Vestra Home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 6.5a2 2 0 1 1 2-2c0 1.2-.9 1.8-2 2.4V9" />
+              <path d="M14 9 3.5 18.2a1.5 1.5 0 0 0 1 2.6h19a1.5 1.5 0 0 0 1-2.6L14 9Z" />
+            </svg>
+          </span>
+          <div class="brand-text">
+            <span class="brand-name">Vestra</span>
+            <span class="brand-sub">Virtual Wardrobe</span>
+          </div>
+        </a>
+
+        <nav class="main-nav" role="tablist" aria-label="Workspace views">
+          <button class="nav-tab is-active" data-view="catalog" role="tab" aria-selected="true">Catalog</button>
+          <button class="nav-tab" data-view="outfits" role="tab" aria-selected="false">Outfits</button>
+          <button class="nav-tab" data-view="insights" role="tab" aria-selected="false">Insights</button>
+        </nav>
+
+        <div class="topbar-actions">
+          <button class="btn btn-icon" id="openSettingsBtn" title="AI Vision &amp; Catalog Settings" aria-label="Settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+            </svg>
+            <span class="ai-dot" id="aiStatusDot" title="Local Vision Mode"></span>
+          </button>
+          <button class="btn btn-primary" id="openUploadBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            <span>Add Clothes</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-container">
+      <!-- ==================== CATALOG VIEW ==================== -->
+      <section class="view is-active" id="view-catalog" aria-label="Clothing catalog">
+        <div class="catalog-hero">
+          <div>
+            <p class="eyebrow" id="catalogModeLabel">Curated Digital Closet</p>
+            <h1 class="page-title">Your Wardrobe Catalog</h1>
+          </div>
+          <div class="hero-stats" id="heroStats"></div>
+        </div>
+
+        <!-- Demo banner (shown only when sample items are present) -->
+        <div class="demo-banner" id="demoBanner" hidden>
+          <div class="demo-banner-copy">
+            <strong>Starter catalog loaded</strong>
+            <span>Explore how your closet organizes itself, or upload your own photos &amp; videos to generate a personal catalog.</span>
+          </div>
+          <div class="demo-banner-actions">
+            <button class="btn btn-ghost btn-sm" id="clearDemoBtn">Clear sample items</button>
+            <button class="btn btn-secondary btn-sm" id="bannerUploadBtn">Upload mine</button>
+          </div>
+        </div>
+
+        <!-- Global Dropzone Strip -->
+        <div class="quick-dropzone" id="quickDropzone" role="button" tabindex="0" aria-label="Upload photos or videos of clothes">
+          <div class="quick-dropzone-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <circle cx="8.5" cy="10.5" r="1.5" />
+              <path d="m21 15-4.5-4.5L7 19" />
+            </svg>
+          </div>
+          <div class="quick-dropzone-text">
+            <strong>Drop photos or closet videos here</strong>
+            <span>Auto-extracts keyframes from videos, reads colors &amp; patterns, and catalogs every piece locally.</span>
+          </div>
+          <span class="quick-dropzone-cta">Browse files</span>
+        </div>
+
+        <!-- Controls Toolbar -->
+        <div class="toolbar">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input type="search" id="searchInput" placeholder="Search by item, color, fabric, brand, or tag..." aria-label="Search wardrobe" />
+            <button class="search-clear" id="searchClearBtn" hidden aria-label="Clear search">&times;</button>
+          </div>
+
+          <div class="toolbar-controls">
+            <select id="seasonFilter" class="select-input" aria-label="Filter by season">
+              <option value="all">All seasons</option>
+              <option value="All-Season">Year-round</option>
+              <option value="Spring">Spring</option>
+              <option value="Summer">Summer</option>
+              <option value="Fall">Fall</option>
+              <option value="Winter">Winter</option>
+            </select>
+
+            <select id="colorFilter" class="select-input" aria-label="Filter by color">
+              <option value="all">All colors</option>
+            </select>
+
+            <select id="sortSelect" class="select-input" aria-label="Sort items">
+              <option value="newest">Recently added</option>
+              <option value="name">Name (A–Z)</option>
+              <option value="category">Category</option>
+              <option value="mostWorn">Most worn</option>
+              <option value="color">Color family</option>
+            </select>
+
+            <button class="btn btn-chip" id="favoritesOnlyBtn" aria-pressed="false" title="Show favorites only">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 20.5s-7.5-4.7-9.2-9.2C1.6 8 3.6 4.8 7 4.8c2 0 3.5 1.1 5 2.8 1.5-1.7 3-2.8 5-2.8 3.4 0 5.4 3.2 4.2 6.5-1.7 4.5-9.2 9.2-9.2 9.2Z" />
+              </svg>
+              <span>Saved</span>
+            </button>
+
+            <div class="view-toggle" role="group" aria-label="Layout mode">
+              <button class="view-toggle-btn is-active" data-layout="grid" title="Grid view" aria-label="Grid view">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+              </button>
+              <button class="view-toggle-btn" data-layout="list" title="List view" aria-label="List view">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Category Pills -->
+        <div class="category-bar" id="categoryBar" role="tablist" aria-label="Filter by category"></div>
+
+        <!-- Active Filter Summary -->
+        <div class="filter-status" id="filterStatus" hidden>
+          <span id="filterStatusText"></span>
+          <button class="text-link" id="resetFiltersBtn">Reset filters</button>
+        </div>
+
+        <!-- Catalog Container -->
+        <div class="catalog-grid" id="catalogContainer"></div>
+
+        <!-- Empty State -->
+        <div class="empty-state" id="emptyState" hidden>
+          <div class="empty-state-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5.5a1.8 1.8 0 1 1 1.8-1.8c0 1-.8 1.6-1.8 2.2V8" />
+              <path d="M12 8 3 16a1.4 1.4 0 0 0 .9 2.4h16.2a1.4 1.4 0 0 0 .9-2.4L12 8Z" />
+            </svg>
+          </div>
+          <h3 id="emptyStateTitle">Your wardrobe catalog is empty</h3>
+          <p id="emptyStateDesc">Upload photos or videos of your clothes to automatically build your catalog.</p>
+          <div class="empty-state-actions">
+            <button class="btn btn-primary" id="emptyUploadBtn">Add Clothes</button>
+            <button class="btn btn-secondary" id="emptyResetBtn" hidden>Reset filters</button>
+            <button class="btn btn-ghost" id="restoreDemoBtn">Load sample catalog</button>
+          </div>
+        </div>
+
+        <!-- Export Footer Strip -->
+        <div class="catalog-footer" id="catalogFooter">
+          <div class="export-group">
+            <button class="btn btn-ghost btn-sm" id="exportCsvBtn">Export CSV</button>
+            <button class="btn btn-ghost btn-sm" id="exportJsonBtn">Backup JSON</button>
+            <button class="btn btn-ghost btn-sm" id="importJsonBtn">Import JSON</button>
+            <button class="btn btn-ghost btn-sm" id="printCatalogBtn">Print Lookbook</button>
+            <input type="file" id="importJsonInput" accept="application/json,.json" hidden />
+          </div>
+          <span class="storage-note" id="storageNote">Stored privately in your browser</span>
+        </div>
+      </section>
+
+      <!-- ==================== OUTFITS VIEW ==================== -->
+      <section class="view" id="view-outfits" aria-label="Outfit studio">
+        <div class="catalog-hero">
+          <div>
+            <p class="eyebrow">Mix &amp; Match Studio</p>
+            <h1 class="page-title">Outfit Combinations</h1>
+          </div>
+          <div class="hero-actions">
+            <button class="btn btn-secondary" id="generateOutfitBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3v3M12 18v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M3 12h3M18 12h3M4.9 19.1 7 17M17 7l2.1-2.1" />
+              </svg>
+              <span>Suggest Outfit</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="outfit-builder">
+          <div class="outfit-stage" id="outfitStage">
+            <div class="outfit-stage-header">
+              <input type="text" id="outfitNameInput" class="outfit-title-input" placeholder="Untitled Outfit" value="Weekend Effortless" aria-label="Outfit name" />
+              <select id="outfitOccasionSelect" class="select-input" aria-label="Outfit occasion">
+                <option value="Casual">Casual</option>
+                <option value="Smart Casual">Smart Casual</option>
+                <option value="Work">Work</option>
+                <option value="Evening">Evening</option>
+                <option value="Travel">Travel</option>
+                <option value="Active">Active</option>
+              </select>
+            </div>
+            <div class="outfit-slots" id="outfitSlots"></div>
+            <div class="outfit-stage-footer">
+              <button class="btn btn-ghost btn-sm" id="clearOutfitSlotsBtn">Clear slots</button>
+              <button class="btn btn-primary" id="saveOutfitBtn">Save Outfit</button>
+            </div>
+          </div>
+
+          <div class="outfit-picker">
+            <div class="outfit-picker-head">
+              <h3>Pick from catalog</h3>
+              <select id="pickerCategorySelect" class="select-input select-sm" aria-label="Filter picker category">
+                <option value="all">All categories</option>
+                <option value="Tops">Tops</option>
+                <option value="Bottoms">Bottoms</option>
+                <option value="Outerwear">Outerwear</option>
+                <option value="Dresses">Dresses</option>
+                <option value="Footwear">Footwear</option>
+                <option value="Accessories">Accessories</option>
+              </select>
+            </div>
+            <div class="picker-grid" id="outfitPickerGrid"></div>
+          </div>
+        </div>
+
+        <div class="saved-outfits-section">
+          <h2 class="section-heading">Saved Outfits <span class="count-pill" id="savedOutfitsCount">0</span></h2>
+          <div class="saved-outfits-grid" id="savedOutfitsGrid"></div>
+        </div>
+      </section>
+
+      <!-- ==================== INSIGHTS VIEW ==================== -->
+      <section class="view" id="view-insights" aria-label="Wardrobe insights">
+        <div class="catalog-hero">
+          <div>
+            <p class="eyebrow">Closet Analytics</p>
+            <h1 class="page-title">Wardrobe Insights</h1>
+          </div>
+        </div>
+
+        <div class="insights-kpi-grid" id="insightsKpis"></div>
+
+        <div class="insights-grid">
+          <article class="insight-card">
+            <h3>Category Breakdown</h3>
+            <div class="bar-chart" id="categoryChart"></div>
+          </article>
+
+          <article class="insight-card">
+            <h3>Color Palette</h3>
+            <div class="palette-chart" id="colorPaletteChart"></div>
+          </article>
+
+          <article class="insight-card">
+            <h3>Season Coverage</h3>
+            <div class="bar-chart" id="seasonChart"></div>
+          </article>
+
+          <article class="insight-card">
+            <h3>Most Worn Pieces</h3>
+            <div class="top-worn-list" id="mostWornList"></div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Hidden global file input for uploads -->
+  <input type="file" id="fileUploadInput" accept="image/*,video/*" multiple hidden />
+
+  <!-- ==================== UPLOAD & SCAN MODAL ==================== -->
+  <div class="modal-backdrop" id="uploadModal" hidden>
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="uploadModalTitle">Add Clothes to Catalog</h2>
+          <p class="modal-subtitle">Upload photos or videos — we extract frames, detect colors &amp; build structured catalog cards.</p>
+        </div>
+        <button class="icon-close" data-close="uploadModal" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Step 1: Drop / Select -->
+        <div id="uploadStepSelect">
+          <div class="modal-dropzone" id="modalDropzone">
+            <div class="dropzone-graphic" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 16V4m0 0-4 4m4-4 4 4" />
+                <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+              </svg>
+            </div>
+            <h3>Drag &amp; drop photos or videos</h3>
+            <p>Supports JPG, PNG, WEBP, MP4, MOV, and WEBM. Upload a whole folder of outfit photos or a closet walkthrough video.</p>
+            <div class="dropzone-buttons">
+              <button class="btn btn-primary" id="chooseFilesBtn">Choose Photos / Videos</button>
+              <button class="btn btn-secondary" id="takePhotoBtn">Use Camera</button>
+            </div>
+            <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden />
+          </div>
+
+          <div class="upload-options-bar">
+            <label class="option-inline">
+              <span>Video frames to extract:</span>
+              <select id="videoFrameCount" class="select-input select-sm">
+                <option value="6">Up to 6 key frames</option>
+                <option value="10" selected>Up to 10 key frames</option>
+                <option value="16">Up to 16 key frames</option>
+                <option value="24">Up to 24 key frames</option>
+              </select>
+            </label>
+            <label class="option-inline checkbox-label">
+              <input type="checkbox" id="skipDuplicateFrames" checked />
+              <span>Skip blurry &amp; duplicate frames</span>
+            </label>
+            <div class="ai-mode-pill" id="uploadAiModePill">
+              <span class="dot"></span>
+              <span id="uploadAiModeText">Local Vision</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2: Processing Progress -->
+        <div id="uploadStepProcessing" hidden>
+          <div class="processing-card">
+            <div class="spinner" aria-hidden="true"></div>
+            <h3 id="processingTitle">Analyzing your wardrobe media...</h3>
+            <p id="processingSubtitle">Extracting colors, patterns, and key video frames.</p>
+            <div class="progress-track">
+              <div class="progress-fill" id="processingProgressBar"></div>
+            </div>
+            <span class="progress-label" id="processingProgressText">0%</span>
+          </div>
+        </div>
+
+        <!-- Step 3: Review & Confirm Generated Catalog Items -->
+        <div id="uploadStepReview" hidden>
+          <div class="review-header">
+            <div>
+              <strong id="reviewCountLabel">0 items detected</strong>
+              <span>Uncheck anything you want to skip, or edit titles &amp; categories before adding to your catalog.</span>
+            </div>
+            <div class="review-bulk-actions">
+              <button class="text-link" id="selectAllStagedBtn">Select all</button>
+              <button class="text-link" id="deselectAllStagedBtn">Deselect all</button>
+              <button class="text-link" id="addMoreMediaBtn">+ Add more</button>
+            </div>
+          </div>
+          <div class="staged-list" id="stagedList"></div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-ghost" data-close="uploadModal">Cancel</button>
+        <button class="btn btn-primary" id="commitStagedBtn" hidden>Add Selected to Catalog</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== GARMENT DETAIL & EDIT DRAWER ==================== -->
+  <div class="drawer-backdrop" id="itemDrawer" hidden>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+      <div class="drawer-header">
+        <h2 id="drawerTitle">Garment Details</h2>
+        <div class="drawer-header-actions">
+          <button class="btn btn-icon" id="drawerFavBtn" title="Save to favorites" aria-label="Toggle favorite">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20.5s-7.5-4.7-9.2-9.2C1.6 8 3.6 4.8 7 4.8c2 0 3.5 1.1 5 2.8 1.5-1.7 3-2.8 5-2.8 3.4 0 5.4 3.2 4.2 6.5-1.7 4.5-9.2 9.2-9.2 9.2Z" />
+            </svg>
+          </button>
+          <button class="icon-close" data-close="itemDrawer" aria-label="Close drawer">&times;</button>
+        </div>
+      </div>
+
+      <form class="drawer-body" id="itemEditForm">
+        <div class="drawer-image-wrap">
+          <img id="drawerImage" src="" alt="Garment preview" />
+          <div class="drawer-image-badges" id="drawerImageBadges"></div>
+          <label class="replace-photo-btn">
+            Change photo
+            <input type="file" id="replacePhotoInput" accept="image/*" hidden />
+          </label>
+        </div>
+
+        <div class="wear-counter-bar">
+          <div>
+            <span class="wear-label">Times worn</span>
+            <strong id="drawerWearCount">0</strong>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="logWearBtn">+ Worn today</button>
+        </div>
+
+        <div class="form-grid">
+          <label class="field field-full">
+            <span>Item name</span>
+            <input type="text" id="editName" required />
+          </label>
+
+          <label class="field">
+            <span>Category</span>
+            <select id="editCategory">
+              <option value="Tops">Tops</option>
+              <option value="Bottoms">Bottoms</option>
+              <option value="Outerwear">Outerwear</option>
+              <option value="Dresses">Dresses</option>
+              <option value="Footwear">Footwear</option>
+              <option value="Accessories">Accessories</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Subcategory</span>
+            <input type="text" id="editSubcategory" placeholder="e.g. Oxford Shirt, Loafers" />
+          </label>
+
+          <label class="field">
+            <span>Primary color</span>
+            <div class="color-field">
+              <input type="color" id="editColorHex" aria-label="Color hex" />
+              <input type="text" id="editColorName" placeholder="e.g. Ivory" />
+            </div>
+          </label>
+
+          <label class="field">
+            <span>Season</span>
+            <select id="editSeason">
+              <option value="All-Season">All-Season</option>
+              <option value="Spring">Spring</option>
+              <option value="Summer">Summer</option>
+              <option value="Fall">Fall</option>
+              <option value="Winter">Winter</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Fabric / Material</span>
+            <input type="text" id="editFabric" placeholder="e.g. Cotton, Linen, Wool" />
+          </label>
+
+          <label class="field">
+            <span>Pattern</span>
+            <select id="editPattern">
+              <option value="Solid">Solid</option>
+              <option value="Striped">Striped</option>
+              <option value="Plaid / Check">Plaid / Check</option>
+              <option value="Textured / Knit">Textured / Knit</option>
+              <option value="Printed">Printed</option>
+              <option value="Denim">Denim</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Formality</span>
+            <select id="editFormality">
+              <option value="Casual">Casual</option>
+              <option value="Smart Casual">Smart Casual</option>
+              <option value="Formal">Formal</option>
+              <option value="Active">Active</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Brand</span>
+            <input type="text" id="editBrand" placeholder="Optional" />
+          </label>
+
+          <label class="field">
+            <span>Size</span>
+            <input type="text" id="editSize" placeholder="e.g. M, 32, US 9" />
+          </label>
+
+          <label class="field">
+            <span>Price ($)</span>
+            <input type="number" id="editPrice" min="0" step="1" placeholder="Optional" />
+          </label>
+
+          <label class="field field-full">
+            <span>Tags (comma separated)</span>
+            <input type="text" id="editTags" placeholder="minimal, layering, office, weekend" />
+          </label>
+
+          <label class="field field-full">
+            <span>Notes / Care instructions</span>
+            <textarea id="editNotes" rows="3" placeholder="e.g. Dry clean only, pairs great with white sneakers..."></textarea>
+          </label>
+        </div>
+
+        <div class="drawer-footer">
+          <div class="drawer-danger-group">
+            <button type="button" class="btn btn-danger-ghost btn-sm" id="deleteItemBtn">Delete</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="duplicateItemBtn">Duplicate</button>
+          </div>
+          <button type="submit" class="btn btn-primary">Save changes</button>
+        </div>
+      </form>
+    </aside>
+  </div>
+
+  <!-- ==================== SETTINGS MODAL ==================== -->
+  <div class="modal-backdrop" id="settingsModal" hidden>
+    <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="settingsModalTitle">Catalog &amp; AI Vision Settings</h2>
+          <p class="modal-subtitle">Use instant local vision offline, or connect a Gemini API key for deep AI garment recognition.</p>
+        </div>
+        <button class="icon-close" data-close="settingsModal" aria-label="Close settings">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="settings-card">
+          <div class="settings-mode-row">
+            <div>
+              <strong>Built-in Local Vision</strong>
+              <p>Always active as your default &amp; fallback. Extracts video keyframes, dominant fashion colors, patterns, and builds editable cards with zero API calls.</p>
+            </div>
+            <span class="status-badge is-on">Ready</span>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <label class="field field-full">
+            <span>Gemini API Key (Optional — Enhanced AI Cataloging)</span>
+            <input type="password" id="geminiApiKeyInput" placeholder="AIza..." autocomplete="off" />
+          </label>
+          <p class="field-hint">
+            When provided, uploaded photos and extracted video frames are analyzed directly from your browser using Gemini Vision to detect exact item names, categories, fabrics, brands, and styling tags. Your key stays strictly in your browser's local storage.
+          </p>
+          <label class="field">
+            <span>Gemini Model</span>
+            <select id="geminiModelSelect">
+              <option value="gemini-2.5-flash">gemini-2.5-flash (Fast &amp; recommended)</option>
+              <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+              <option value="gemini-1.5-flash">gemini-1.5-flash</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="settings-card">
+          <strong>Danger Zone</strong>
+          <p class="field-hint">Reset or wipe your local wardrobe database stored in IndexedDB.</p>
+          <div class="settings-btn-row">
+            <button type="button" class="btn btn-secondary btn-sm" id="settingsRestoreDemoBtn">Reload sample catalog</button>
+            <button type="button" class="btn btn-danger-ghost btn-sm" id="settingsWipeAllBtn">Clear entire catalog</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-ghost" data-close="settingsModal">Close</button>
+        <button class="btn btn-primary" id="saveSettingsBtn">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
