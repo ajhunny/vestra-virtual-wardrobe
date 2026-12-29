@@ -130,6 +130,8 @@ export async function clearAllOutfits() {
 const DEFAULT_SETTINGS = {
   geminiApiKey: "",
   geminiModel: "gemini-2.5-flash",
+  supabaseUrl: "https://quogvubeguzwkeoyrska.supabase.co",
+  supabaseKey: "sb_publishable_Sg3lYD0dAJNaDpA5nvR95A_gvXUX86h",
   initialized: false,
 };
 

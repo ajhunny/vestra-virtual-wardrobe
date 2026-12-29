@@ -164,16 +164,27 @@ async function syncWithCloud(showToast = false) {
 
 async function refreshCloudAuthUI() {
   const configured = Boolean(state.settings.supabaseUrl && state.settings.supabaseKey);
+  const authBtn = $("openAuthBtn");
   if (!configured) {
     $("cloudAuthLoggedOut").hidden = true;
     $("cloudAuthLoggedIn").hidden = true;
+    if (authBtn) authBtn.hidden = true;
     return;
   }
   await initCloud(state.settings.supabaseUrl, state.settings.supabaseKey);
   const user = await getCloudUser();
   $("cloudAuthLoggedOut").hidden = Boolean(user);
   $("cloudAuthLoggedIn").hidden = !user;
-  if (user) $("cloudUserEmail").textContent = user.email || "Signed in";
+  if (user) {
+    $("cloudUserEmail").textContent = user.email || "Signed in";
+    if (authBtn) {
+      authBtn.textContent = (user.email || "Account").split("@")[0];
+      authBtn.title = `Signed in as ${user.email}`;
+    }
+  } else if (authBtn) {
+    authBtn.textContent = "Sign In";
+    authBtn.title = "Sign in to sync your wardrobe";
+  }
 }
 
 async function init() {
@@ -200,7 +211,10 @@ async function init() {
 
   renderAll();
   if (state.settings.supabaseUrl && state.settings.supabaseKey) {
-    initCloud(state.settings.supabaseUrl, state.settings.supabaseKey).then(() => syncWithCloud(false));
+    initCloud(state.settings.supabaseUrl, state.settings.supabaseKey).then(async () => {
+      await refreshCloudAuthUI();
+      await syncWithCloud(false);
+    });
   }
 }
 
@@ -1310,15 +1324,17 @@ function bindEvents() {
   });
   $("printCatalogBtn").addEventListener("click", () => window.print());
 
-  // Settings
-  $("openSettingsBtn").addEventListener("click", async () => {
+  // Settings & Auth
+  const openSettingsOrAuth = async () => {
     $("geminiApiKeyInput").value = state.settings.geminiApiKey || "";
     $("geminiModelSelect").value = state.settings.geminiModel || "gemini-2.5-flash";
     $("supabaseUrlInput").value = state.settings.supabaseUrl || "";
     $("supabaseKeyInput").value = state.settings.supabaseKey || "";
     await refreshCloudAuthUI();
     openModal("settingsModal");
-  });
+  };
+  $("openSettingsBtn").addEventListener("click", openSettingsOrAuth);
+  $("openAuthBtn").addEventListener("click", openSettingsOrAuth);
   $("saveSettingsBtn").addEventListener("click", async () => {
     state.settings = saveSettings({
       geminiApiKey: $("geminiApiKeyInput").value.trim(),
