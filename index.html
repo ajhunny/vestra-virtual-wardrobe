@@ -572,6 +572,48 @@
     </aside>
   </div>
 
+  <!-- ==================== ACCOUNT / AUTH MODAL ==================== -->
+  <div class="modal-backdrop" id="authModal" hidden>
+    <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="authModalTitle">Your Vestra Account</h2>
+          <p class="modal-subtitle">Sign in or create an account to sync your wardrobe across all your devices.</p>
+        </div>
+        <button class="icon-close" data-close="authModal" aria-label="Close account modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="cloudAuthLoggedOut" class="form-grid" hidden>
+          <label class="field field-full">
+            <span>Email</span>
+            <input type="text" id="cloudEmailInput" placeholder="you@example.com" autocomplete="email" />
+          </label>
+          <label class="field field-full">
+            <span>Password</span>
+            <input type="password" id="cloudPasswordInput" placeholder="••••••••" autocomplete="current-password" />
+          </label>
+          <div class="settings-btn-row field-full" style="margin-top:6px">
+            <button type="button" class="btn btn-primary" id="cloudSignInBtn">Sign In</button>
+            <button type="button" class="btn btn-secondary" id="cloudSignUpBtn">Create Account</button>
+          </div>
+        </div>
+        <div id="cloudAuthLoggedIn" class="settings-card" hidden>
+          <div class="settings-mode-row">
+            <div>
+              <strong id="cloudUserEmail">Signed in</strong>
+              <p>Your wardrobe and outfits sync automatically across devices.</p>
+            </div>
+            <span class="status-badge is-on">Synced</span>
+          </div>
+          <div class="settings-btn-row">
+            <button type="button" class="btn btn-secondary btn-sm" id="cloudSyncNowBtn">Sync now</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="cloudSignOutBtn">Sign out</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== SETTINGS MODAL ==================== -->
   <div class="modal-backdrop" id="settingsModal" hidden>
     <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
@@ -610,43 +652,6 @@
               <option value="gemini-1.5-flash">gemini-1.5-flash</option>
             </select>
           </label>
-        </div>
-
-        <div class="settings-card">
-          <strong>Cloud Sync (Optional — Supabase)</strong>
-          <p class="field-hint">Connect a free Supabase project to sync your wardrobe and outfits across devices.</p>
-          <label class="field field-full">
-            <span>Supabase Project URL</span>
-            <input type="text" id="supabaseUrlInput" placeholder="https://xyzcompany.supabase.co" autocomplete="off" />
-          </label>
-          <label class="field field-full">
-            <span>Supabase Anon Key</span>
-            <input type="password" id="supabaseKeyInput" placeholder="eyJ..." autocomplete="off" />
-          </label>
-          <div id="cloudAuthLoggedOut" class="form-grid" hidden>
-            <label class="field">
-              <span>Email</span>
-              <input type="text" id="cloudEmailInput" placeholder="you@example.com" />
-            </label>
-            <label class="field">
-              <span>Password</span>
-              <input type="password" id="cloudPasswordInput" placeholder="••••••••" />
-            </label>
-            <div class="settings-btn-row field-full">
-              <button type="button" class="btn btn-primary btn-sm" id="cloudSignInBtn">Sign In</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="cloudSignUpBtn">Create Account</button>
-            </div>
-          </div>
-          <div id="cloudAuthLoggedIn" class="settings-mode-row" hidden>
-            <div>
-              <strong id="cloudUserEmail">Signed in</strong>
-              <p>Your wardrobe syncs automatically across devices.</p>
-            </div>
-            <div class="settings-btn-row">
-              <button type="button" class="btn btn-secondary btn-sm" id="cloudSyncNowBtn">Sync now</button>
-              <button type="button" class="btn btn-ghost btn-sm" id="cloudSignOutBtn">Sign out</button>
-            </div>
-          </div>
         </div>
 
         <div class="settings-card">

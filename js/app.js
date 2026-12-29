@@ -1474,41 +1474,38 @@ function bindEvents() {
   $("printCatalogBtn").addEventListener("click", () => window.print());
 
   // Settings & Auth
-  const openSettingsOrAuth = async () => {
+  $("openAuthBtn").addEventListener("click", async () => {
+    await refreshCloudAuthUI();
+    openModal("authModal");
+  });
+  $("openSettingsBtn").addEventListener("click", () => {
     $("geminiApiKeyInput").value = state.settings.geminiApiKey || "";
     $("geminiModelSelect").value = state.settings.geminiModel || "gemini-2.5-flash";
-    $("supabaseUrlInput").value = state.settings.supabaseUrl || "";
-    $("supabaseKeyInput").value = state.settings.supabaseKey || "";
-    await refreshCloudAuthUI();
     openModal("settingsModal");
-  };
-  $("openSettingsBtn").addEventListener("click", openSettingsOrAuth);
-  $("openAuthBtn").addEventListener("click", openSettingsOrAuth);
-  $("saveSettingsBtn").addEventListener("click", async () => {
+  });
+  $("saveSettingsBtn").addEventListener("click", () => {
     state.settings = saveSettings({
       geminiApiKey: $("geminiApiKeyInput").value.trim(),
       geminiModel: $("geminiModelSelect").value,
-      supabaseUrl: $("supabaseUrlInput").value.trim(),
-      supabaseKey: $("supabaseKeyInput").value.trim(),
     });
     updateAiIndicators();
-    await refreshCloudAuthUI();
     closeModal("settingsModal");
     toast(isAiEnabled() ? "Gemini AI Vision enabled!" : "Settings saved.");
   });
   $("cloudSignInBtn").addEventListener("click", async () => {
     try {
-      await initCloud($("supabaseUrlInput").value, $("supabaseKeyInput").value);
+      await initCloud(state.settings.supabaseUrl, state.settings.supabaseKey);
       await signInCloud($("cloudEmailInput").value.trim(), $("cloudPasswordInput").value);
       await refreshCloudAuthUI();
       await syncWithCloud(true);
+      closeModal("authModal");
     } catch (err) {
       toast(err.message || "Sign in failed");
     }
   });
   $("cloudSignUpBtn").addEventListener("click", async () => {
     try {
-      await initCloud($("supabaseUrlInput").value, $("supabaseKeyInput").value);
+      await initCloud(state.settings.supabaseUrl, state.settings.supabaseKey);
       await signUpCloud($("cloudEmailInput").value.trim(), $("cloudPasswordInput").value);
       toast("Account created! Check your email if confirmation is enabled.");
       await refreshCloudAuthUI();
