@@ -1,7 +1,7 @@
 // Vercel Serverless Function: GET/POST /api/analyze
 // Keeps GEMINI_API_KEY private on the server and requires a valid Supabase session token.
 
-const ALLOWED_MODELS = new Set(["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]);
+const ALLOWED_MODELS = new Set(["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]);
 const MAX_IMAGE_CHARS = 6_000_000; // ~4.5 MB base64 image
 const SUPABASE_URL = process.env.SUPABASE_URL || "https://quogvubeguzwkeoyrska.supabase.co";
 const SUPABASE_KEY = process.env.SUPABASE_ANON_KEY || "sb_publishable_Sg3lYD0dAJNaDpA5nvR95A_gvXUX86h";
@@ -115,7 +115,9 @@ Catalog: ${JSON.stringify(compact)}`;
     });
 
     if (!geminiRes.ok) {
-      return res.status(502).json({ error: `Gemini API error: ${geminiRes.status}` });
+      const errBody = await geminiRes.json().catch(() => ({}));
+      const detail = errBody?.error?.message || `HTTP ${geminiRes.status}`;
+      return res.status(502).json({ error: `Gemini error (${geminiRes.status}): ${detail}` });
     }
 
     const json = await geminiRes.json();

@@ -472,7 +472,7 @@ async function analyzeWithGemini(dataUrl, apiKey, model = "gemini-2.5-flash") {
 /* ==================== UNIFIED CATALOG GENERATOR ==================== */
 
 async function analyzeViaServer(dataUrl, model = "gemini-2.5-flash", mode = "garment", authToken = null) {
-  if (window.location.protocol === "file:") return null;
+  if (window.location.protocol === "file:") return { result: null, error: null, fallback: true };
   const headers = { "Content-Type": "application/json" };
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
   const res = await fetch("/api/analyze", {
@@ -480,10 +480,14 @@ async function analyzeViaServer(dataUrl, model = "gemini-2.5-flash", mode = "gar
     headers,
     body: JSON.stringify({ image: dataUrl, model, mode }),
   });
-  if (!res.ok) return null;
-  const json = await res.json();
-  if (json.fallback || !json.result) return null;
-  return json.result;
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return { result: null, error: json.error || `Server error (${res.status})`, fallback: false, status: res.status };
+  }
+  if (json.fallback || !json.result) {
+    return { result: null, error: null, fallback: true };
+  }
+  return { result: json.result, error: null, fallback: false };
 }
 
 export async function cleanStudioBackground(dataUrl, bgHex = "#f5f2ec") {
@@ -537,18 +541,46 @@ export async function cleanStudioBackground(dataUrl, bgHex = "#f5f2ec") {
   });
 }
 
+export async function testGeminiKey(apiKey, model = "gemini-2.5-flash") {
+  const key = (apiKey || "").trim();
+  if (key.length <= 10) return { ok: false, error: "Please enter a Gemini API key." };
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: 'Return JSON: {"ok":true}' }] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 16 },
+      }),
+    });
+    if (res.ok) return { ok: true };
+    const errBody = await res.json().catch(() => ({}));
+    return { ok: false, error: errBody?.error?.message || `HTTP ${res.status}` };
+  } catch (err) {
+    return { ok: false, error: err.message || "Network error calling Gemini API" };
+  }
+}
+
 export async function scanLabelImage(dataUrl, settings = {}, authToken = null) {
   const model = settings.geminiModel || "gemini-2.5-flash";
+  let serverError = null;
+  let serverConfigured = false;
   try {
-    const serverRes = await analyzeViaServer(dataUrl, model, "label", authToken);
-    if (serverRes) return { ok: true, data: serverRes };
+    const srv = await analyzeViaServer(dataUrl, model, "label", authToken);
+    if (srv.result) return { ok: true, data: srv.result };
+    if (!srv.fallback && srv.error) {
+      serverConfigured = true;
+      serverError = srv.error;
+    }
   } catch {
     // ignore server unavailability
   }
 
-  if (settings.geminiApiKey && settings.geminiApiKey.trim().length > 10) {
+  const key = (settings.geminiApiKey || "").trim();
+  if (key.length > 10) {
     const base64 = dataUrl.split(",")[1];
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.geminiApiKey.trim())}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
     const prompt = `Read all text and care symbols on this clothing tag, care label, or receipt image and return ONLY a valid JSON object (no markdown fences) with these keys (use empty string "" if not visible):
 {"brand":"Brand name","size":"Size (e.g. M, 32, US 9)","fabric":"Fabric composition (e.g. 100% Cotton)","notes":"Full wash & care instructions translated from text and laundry symbols","colorName":"Color name if printed on tag"}`;
     try {
@@ -565,12 +597,18 @@ export async function scanLabelImage(dataUrl, settings = {}, authToken = null) {
         const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || "";
         return { ok: true, data: JSON.parse(text.replace(/```json|```/g, "").trim()) };
       }
-    } catch {
-      // fall through
+      const errBody = await res.json().catch(() => ({}));
+      const msg = errBody?.error?.message || `HTTP ${res.status}`;
+      return { ok: false, data: null, error: `Gemini error (${res.status}): ${msg}` };
+    } catch (err) {
+      return { ok: false, data: null, error: `Gemini request failed: ${err.message || "Network error"}` };
     }
   }
 
-  return { ok: false, data: null };
+  if (serverConfigured && serverError) {
+    return { ok: false, data: null, error: serverError };
+  }
+  return { ok: false, data: null, missingKey: true };
 }
 
 export async function styleOutfitWithGemini(prompt, items, settings = {}) {
@@ -609,7 +647,8 @@ export async function analyzeGarmentImage({
 
   let aiResult = null;
   try {
-    aiResult = await analyzeViaServer(dataUrl, settings.geminiModel || "gemini-2.5-flash", "garment", authToken);
+    const srv = await analyzeViaServer(dataUrl, settings.geminiModel || "gemini-2.5-flash", "garment", authToken);
+    if (srv.result) aiResult = srv.result;
   } catch {
     // ignore server unavailability
   }

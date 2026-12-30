@@ -24,6 +24,7 @@ import {
   scanLabelImage,
   cleanStudioBackground,
   styleOutfitWithGemini,
+  testGeminiKey,
 } from "./vision.js";
 import {
   initCloud,
@@ -1442,7 +1443,11 @@ function bindEvents() {
       const authToken = await getAccessToken().catch(() => null);
       const res = await scanLabelImage(dataUrl, state.settings, authToken);
       if (!res.ok || !res.data) {
-        toast("Add a Gemini API key in Settings (or GEMINI_API_KEY on Vercel) to read label text.");
+        if (res.error) {
+          toast(res.error);
+        } else {
+          toast("Add a Gemini API key in Settings (or GEMINI_API_KEY on Vercel) to read label text.");
+        }
         return;
       }
       const d = res.data;
@@ -1724,7 +1729,27 @@ function bindEvents() {
   $("openSettingsBtn").addEventListener("click", () => {
     $("geminiApiKeyInput").value = state.settings.geminiApiKey || "";
     $("geminiModelSelect").value = state.settings.geminiModel || "gemini-2.5-flash";
+    $("testGeminiResult").textContent = "";
     openModal("settingsModal");
+  });
+  $("testGeminiKeyBtn").addEventListener("click", async () => {
+    const btn = $("testGeminiKeyBtn");
+    const out = $("testGeminiResult");
+    btn.disabled = true;
+    out.textContent = "Testing...";
+    out.style.color = "var(--ink-secondary)";
+    try {
+      const res = await testGeminiKey($("geminiApiKeyInput").value, $("geminiModelSelect").value);
+      if (res.ok) {
+        out.textContent = "Key works! Remember to click Save Settings.";
+        out.style.color = "var(--sage)";
+      } else {
+        out.textContent = res.error || "Key test failed.";
+        out.style.color = "var(--danger)";
+      }
+    } finally {
+      btn.disabled = false;
+    }
   });
   $("saveSettingsBtn").addEventListener("click", () => {
     state.settings = saveSettings({
