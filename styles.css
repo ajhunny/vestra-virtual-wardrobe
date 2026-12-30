@@ -2129,3 +2129,44 @@ img {
 .btn.is-loading { opacity: 0.85; cursor: wait; pointer-events: none; }
 .btn-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; display: inline-block; animation: spin 0.7s linear infinite; }
 .auth-status { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--sage-soft); color: #2f4236; font-size: 12.5px; display: flex; align-items: center; gap: 8px; }
+
+/* Mobile dynamic viewport & safe-area fix for edit drawer and modals */
+.drawer {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+}
+.drawer-body {
+  min-height: 0;
+  padding-bottom: 0;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.drawer-footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg-elevated);
+  margin: 12px -22px 0;
+  padding: 12px 22px calc(16px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -6px 16px rgba(23, 22, 20, 0.05);
+  z-index: 2;
+}
+.modal {
+  max-height: 90vh;
+  max-height: 90dvh;
+}
+.modal-footer {
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 680px) {
+  .drawer-backdrop {
+    align-items: flex-end;
+  }
+  .drawer {
+    width: 100vw;
+    height: 100dvh;
+  }
+  .modal-backdrop {
+    padding: 12px;
+  }
+}
