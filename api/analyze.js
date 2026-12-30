@@ -1,7 +1,14 @@
 // Vercel Serverless Function: GET/POST /api/analyze
 // Keeps GEMINI_API_KEY private on the server and requires a valid Supabase session token.
 
-const ALLOWED_MODELS = new Set(["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]);
+const ALLOWED_MODELS = new Set([
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-4-hydrogen",
+  "gemini-4-neon",
+  "gemini-4-carbon",
+]);
 const MAX_IMAGE_CHARS = 6_000_000; // ~4.5 MB base64 image
 const SUPABASE_URL = process.env.SUPABASE_URL || "https://quogvubeguzwkeoyrska.supabase.co";
 const SUPABASE_KEY = process.env.SUPABASE_ANON_KEY || "sb_publishable_Sg3lYD0dAJNaDpA5nvR95A_gvXUX86h";
@@ -53,8 +60,8 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { image, model = "gemini-2.5-flash", mode = "garment", prompt: customPrompt, items } = req.body || {};
-    const safeModel = ALLOWED_MODELS.has(model) ? model : "gemini-2.5-flash";
+    const { image, model = "gemini-3.8-flash", mode = "garment", prompt: customPrompt, items } = req.body || {};
+    const safeModel = ALLOWED_MODELS.has(model) ? model : "gemini-3.8-flash";
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
     if (mode === "stylist") {

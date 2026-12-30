@@ -682,13 +682,16 @@
           <label class="field">
             <span>Gemini Model</span>
             <select id="geminiModelSelect">
-              <option value="gemini-2.5-flash">gemini-2.5-flash (Fast &amp; recommended)</option>
-              <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Light &amp; high quota)</option>
-              <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash (Recommended — fast &amp; multimodal)</option>
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Light &amp; cost-efficient)</option>
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen (Balanced general purpose)</option>
+              <option value="gemini-4-neon">gemini-4-neon (High-speed reasoning)</option>
+              <option value="gemini-4-carbon">gemini-4-carbon (Frontier capability)</option>
             </select>
           </label>
           <div class="settings-btn-row">
             <button type="button" class="btn btn-secondary btn-sm" id="testGeminiKeyBtn">Test Key</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="refreshModelsBtn">Refresh Models</button>
             <span id="testGeminiResult" class="field-hint" style="align-self:center"></span>
           </div>
         </div>

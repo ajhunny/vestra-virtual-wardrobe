@@ -129,17 +129,23 @@ export async function clearAllOutfits() {
 
 const DEFAULT_SETTINGS = {
   geminiApiKey: "",
-  geminiModel: "gemini-2.5-flash",
+  geminiModel: "gemini-3.8-flash",
   supabaseUrl: "https://quogvubeguzwkeoyrska.supabase.co",
   supabaseKey: "sb_publishable_Sg3lYD0dAJNaDpA5nvR95A_gvXUX86h",
   initialized: false,
 };
 
+const RETIRED_MODELS = new Set(["gemini-1.5-flash", "gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]);
+
 export function loadSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const merged = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    if (!merged.geminiModel || RETIRED_MODELS.has(merged.geminiModel)) {
+      merged.geminiModel = DEFAULT_SETTINGS.geminiModel;
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

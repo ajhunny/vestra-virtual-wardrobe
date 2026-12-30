@@ -421,7 +421,7 @@ function toTitleCase(str) {
 
 /* ==================== GEMINI VISION (OPTIONAL) ==================== */
 
-async function analyzeWithGemini(dataUrl, apiKey, model = "gemini-2.5-flash") {
+async function analyzeWithGemini(dataUrl, apiKey, model = "gemini-3.8-flash") {
   const base64 = dataUrl.split(",")[1];
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
@@ -471,7 +471,7 @@ async function analyzeWithGemini(dataUrl, apiKey, model = "gemini-2.5-flash") {
 
 /* ==================== UNIFIED CATALOG GENERATOR ==================== */
 
-async function analyzeViaServer(dataUrl, model = "gemini-2.5-flash", mode = "garment", authToken = null) {
+async function analyzeViaServer(dataUrl, model = "gemini-3.8-flash", mode = "garment", authToken = null) {
   if (window.location.protocol === "file:") return { result: null, error: null, fallback: true };
   const headers = { "Content-Type": "application/json" };
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
@@ -541,7 +541,30 @@ export async function cleanStudioBackground(dataUrl, bgHex = "#f5f2ec") {
   });
 }
 
-export async function testGeminiKey(apiKey, model = "gemini-2.5-flash") {
+export async function fetchAvailableGeminiModels(apiKey) {
+  const key = (apiKey || "").trim();
+  if (key.length <= 10) return { ok: false, error: "Please enter a Gemini API key first." };
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      return { ok: false, error: errBody?.error?.message || `HTTP ${res.status}` };
+    }
+    const data = await res.json();
+    const models = (data.models || [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+      .map((m) => ({
+        id: String(m.name || "").replace(/^models\//, ""),
+        label: m.displayName || String(m.name || "").replace(/^models\//, ""),
+      }))
+      .filter((m) => m.id.startsWith("gemini-") && !m.id.includes("embedding") && !m.id.includes("tts"));
+    return { ok: true, models };
+  } catch (err) {
+    return { ok: false, error: err.message || "Network error fetching models" };
+  }
+}
+
+export async function testGeminiKey(apiKey, model = "gemini-3.8-flash") {
   const key = (apiKey || "").trim();
   if (key.length <= 10) return { ok: false, error: "Please enter a Gemini API key." };
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
@@ -563,7 +586,7 @@ export async function testGeminiKey(apiKey, model = "gemini-2.5-flash") {
 }
 
 export async function scanLabelImage(dataUrl, settings = {}, authToken = null) {
-  const model = settings.geminiModel || "gemini-2.5-flash";
+  const model = settings.geminiModel || "gemini-3.8-flash";
   let serverError = null;
   let serverConfigured = false;
   try {
@@ -614,7 +637,7 @@ export async function scanLabelImage(dataUrl, settings = {}, authToken = null) {
 export async function styleOutfitWithGemini(prompt, items, settings = {}) {
   const apiKey = (settings.geminiApiKey || "").trim();
   if (apiKey.length <= 10) return null;
-  const model = settings.geminiModel || "gemini-2.5-flash";
+  const model = settings.geminiModel || "gemini-3.8-flash";
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const stylistPrompt = `You are a personal fashion stylist. Given this wardrobe catalog (JSON array of {id, name, category, colorName, season, formality, fabric}) and the user's request: "${prompt.slice(0, 300)}", pick the best matching outfit from the catalog. Return ONLY valid JSON:
 {"title":"Short outfit title","occasion":"Casual|Smart Casual|Work|Evening|Travel|Active","note":"1-2 sentence styling tip","itemIds":["id1","id2",...]}
@@ -647,7 +670,7 @@ export async function analyzeGarmentImage({
 
   let aiResult = null;
   try {
-    const srv = await analyzeViaServer(dataUrl, settings.geminiModel || "gemini-2.5-flash", "garment", authToken);
+    const srv = await analyzeViaServer(dataUrl, settings.geminiModel || "gemini-3.8-flash", "garment", authToken);
     if (srv.result) aiResult = srv.result;
   } catch {
     // ignore server unavailability
@@ -658,7 +681,7 @@ export async function analyzeGarmentImage({
       aiResult = await analyzeWithGemini(
         dataUrl,
         settings.geminiApiKey.trim(),
-        settings.geminiModel || "gemini-2.5-flash"
+        settings.geminiModel || "gemini-3.8-flash"
       );
     } catch (err) {
       console.warn("Gemini vision fallback to local analyzer:", err);

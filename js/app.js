@@ -25,6 +25,7 @@ import {
   cleanStudioBackground,
   styleOutfitWithGemini,
   testGeminiKey,
+  fetchAvailableGeminiModels,
 } from "./vision.js";
 import {
   initCloud,
@@ -1566,7 +1567,7 @@ function bindEvents() {
           body: JSON.stringify({
             mode: "stylist",
             prompt,
-            model: state.settings.geminiModel || "gemini-2.5-flash",
+            model: state.settings.geminiModel || "gemini-3.8-flash",
             items: simplifiedItems,
           }),
         });
@@ -1728,9 +1729,42 @@ function bindEvents() {
   });
   $("openSettingsBtn").addEventListener("click", () => {
     $("geminiApiKeyInput").value = state.settings.geminiApiKey || "";
-    $("geminiModelSelect").value = state.settings.geminiModel || "gemini-2.5-flash";
+    const sel = $("geminiModelSelect");
+    const targetModel = state.settings.geminiModel || "gemini-3.8-flash";
+    if (![...sel.options].some((o) => o.value === targetModel)) {
+      const opt = document.createElement("option");
+      opt.value = targetModel;
+      opt.textContent = targetModel;
+      sel.appendChild(opt);
+    }
+    sel.value = targetModel;
     $("testGeminiResult").textContent = "";
     openModal("settingsModal");
+  });
+  $("refreshModelsBtn").addEventListener("click", async () => {
+    const btn = $("refreshModelsBtn");
+    const out = $("testGeminiResult");
+    const sel = $("geminiModelSelect");
+    btn.disabled = true;
+    out.textContent = "Loading models...";
+    out.style.color = "var(--ink-secondary)";
+    try {
+      const res = await fetchAvailableGeminiModels($("geminiApiKeyInput").value);
+      if (!res.ok || !res.models?.length) {
+        out.textContent = res.error || "No models found.";
+        out.style.color = "var(--danger)";
+        return;
+      }
+      const prev = sel.value;
+      sel.innerHTML = res.models
+        .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.id)} — ${escapeHtml(m.label)}</option>`)
+        .join("");
+      if (res.models.some((m) => m.id === prev)) sel.value = prev;
+      out.textContent = `Loaded ${res.models.length} active models!`;
+      out.style.color = "var(--sage)";
+    } finally {
+      btn.disabled = false;
+    }
   });
   $("testGeminiKeyBtn").addEventListener("click", async () => {
     const btn = $("testGeminiKeyBtn");
