@@ -45,6 +45,14 @@ import {
   deleteCloudOutfit,
   clearAllCloudData,
 } from "./cloud.js";
+import {
+  loadWeatherCache,
+  geocodeCity,
+  reverseGeocode,
+  fetchForecast,
+  getWeatherSeasonProfile,
+  pickWeatherOutfit,
+} from "./weather.js";
 
 const CATEGORIES = ["All", "Tops", "Bottoms", "Outerwear", "Dresses", "Footwear", "Accessories"];
 const OUTFIT_SLOTS = [
@@ -82,6 +90,9 @@ const state = {
   },
   pickerCategory: "all",
   serverAiReady: false,
+  weather: loadWeatherCache(),
+  weatherUnit: "C",
+  weatherOutfit: [],
 };
 
 /* ==================== HELPERS ==================== */
@@ -316,6 +327,14 @@ async function init() {
 
   renderAll();
   checkServerAiStatus();
+  if (state.weather && Date.now() - (state.weather.fetchedAt || 0) > 30 * 60 * 1000) {
+    fetchForecast(state.weather.lat, state.weather.lon, state.weather.city)
+      .then((w) => {
+        state.weather = w;
+        renderWeatherWidget(false);
+      })
+      .catch(() => {});
+  }
   if (state.settings.supabaseUrl && state.settings.supabaseKey) {
     initCloud(state.settings.supabaseUrl, state.settings.supabaseKey).then(async () => {
       await refreshCloudAuthUI();
@@ -333,7 +352,65 @@ function renderAll() {
   renderOutfitBuilder();
   renderSavedOutfits();
   restoreSavedPackingList();
+  renderWeatherWidget();
   renderInsights();
+}
+
+const WEATHER_SVGS = {
+  sun: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
+  partly: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2M4.93 4.93l1.41 1.41M20 12h2M19.07 4.93l-1.41 1.41M15.95 12.65a4 4 0 0 0-5.92-4.13"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/></svg>`,
+  cloud: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`,
+  rain: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.24"/><path d="M8 19v2M12 17v4M16 19v2"/></svg>`,
+  snow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.24"/><path d="M8 19h.01M12 21h.01M16 19h.01"/></svg>`,
+  storm: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16.3A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.97"/><path d="m13 12-3 5h4l-3 5"/></svg>`,
+};
+
+function fmtTemp(c) {
+  if (state.weatherUnit === "F") return `${Math.round((c * 9) / 5 + 32)}°F`;
+  return `${Math.round(c)}°C`;
+}
+
+function renderWeatherWidget(reshuffle = false) {
+  const w = state.weather;
+  if (!w) {
+    $("weatherHeading").textContent = "What to Wear Today";
+    $("weatherSubtitle").textContent = "Enter your city or click Locate me for a weather-matched outfit from your catalog.";
+    $("weatherUnitBtn").hidden = true;
+    $("weatherOutfitSide").hidden = true;
+    return;
+  }
+  const profile = getWeatherSeasonProfile(w.tempC, w.rainy, w.precipProb);
+  $("weatherIcon").innerHTML = WEATHER_SVGS[w.icon] || WEATHER_SVGS.partly;
+  $("weatherHeading").textContent = `${w.city} · ${fmtTemp(w.tempC)} · ${w.condition}`;
+  $("weatherUnitBtn").hidden = false;
+  $("weatherUnitBtn").textContent = state.weatherUnit === "C" ? "°C" : "°F";
+  $("weatherSubtitle").textContent = `Feels ${fmtTemp(w.feelsLikeC)} · ${w.precipProb}% rain · ${profile.tip}`;
+  if ($("weatherCityInput") && !$("weatherCityInput").value) {
+    $("weatherCityInput").value = w.city;
+  }
+
+  if (reshuffle || !state.weatherOutfit.length) {
+    state.weatherOutfit = pickWeatherOutfit(state.items, w);
+  } else {
+    state.weatherOutfit = state.weatherOutfit.filter((p) => state.items.some((i) => i.id === p.id));
+  }
+
+  const side = $("weatherOutfitSide");
+  if (!state.weatherOutfit.length) {
+    side.hidden = true;
+    return;
+  }
+  side.hidden = false;
+  $("weatherOutfitThumbs").innerHTML = state.weatherOutfit
+    .slice(0, 5)
+    .map(
+      (i) =>
+        `<button type="button" class="weather-thumb" data-open-weather-id="${escapeHtml(i.id)}" title="${escapeHtml(i.name)}"><img src="${escapeHtml(i.image)}" alt="${escapeHtml(i.name)}" /></button>`
+    )
+    .join("");
+  $("weatherOutfitThumbs").querySelectorAll("[data-open-weather-id]").forEach((btn) => {
+    btn.addEventListener("click", () => openItemDrawer(btn.dataset.openWeatherId));
+  });
 }
 
 function renderPackingList(tripName, itemIds, packedIds = []) {
@@ -1246,6 +1323,79 @@ function bindEvents() {
   $("brandLink").addEventListener("click", (e) => {
     e.preventDefault();
     document.querySelector('.nav-tab[data-view="catalog"]')?.click();
+  });
+
+  // Weather-synced "What to Wear Today"
+  $("weatherCityForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const city = $("weatherCityInput").value.trim();
+    if (!city) return toast("Enter a city name.");
+    const btn = $("weatherSearchBtn");
+    btn.disabled = true;
+    btn.textContent = "Loading...";
+    try {
+      const geo = await geocodeCity(city);
+      const w = await fetchForecast(geo.lat, geo.lon, geo.city);
+      state.weather = w;
+      renderWeatherWidget(true);
+      toast(`Updated forecast for ${w.city}!`);
+    } catch (err) {
+      toast(err.message || "Could not load weather.");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Get Forecast";
+    }
+  });
+  $("weatherLocateBtn").addEventListener("click", () => {
+    if (!navigator.geolocation) return toast("Geolocation not supported in this browser.");
+    const btn = $("weatherLocateBtn");
+    btn.disabled = true;
+    btn.textContent = "Locating...";
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords;
+          const city = await reverseGeocode(latitude, longitude);
+          const w = await fetchForecast(latitude, longitude, city);
+          state.weather = w;
+          $("weatherCityInput").value = w.city;
+          renderWeatherWidget(true);
+          toast(`Forecast loaded for ${w.city}!`);
+        } catch {
+          toast("Could not load weather for your location.");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Locate me";
+        }
+      },
+      () => {
+        btn.disabled = false;
+        btn.textContent = "Locate me";
+        toast("Location permission denied — type your city instead.");
+      },
+      { timeout: 8000 }
+    );
+  });
+  $("weatherUnitBtn").addEventListener("click", () => {
+    state.weatherUnit = state.weatherUnit === "C" ? "F" : "C";
+    renderWeatherWidget(false);
+  });
+  $("weatherShuffleBtn").addEventListener("click", () => {
+    renderWeatherWidget(true);
+    toast("Refreshed weather-matched outfit.");
+  });
+  $("weatherOpenOutfitsBtn").addEventListener("click", () => {
+    if (!state.weatherOutfit.length) return;
+    Object.keys(state.outfitDraft).forEach((k) => (state.outfitDraft[k] = null));
+    for (const item of state.weatherOutfit) {
+      const slot = OUTFIT_SLOTS.some((s) => s.key === item.category) ? item.category : "Accessories";
+      state.outfitDraft[slot] = item.id;
+    }
+    if (state.weather) {
+      $("outfitNameInput").value = `${state.weather.city} · ${fmtTemp(state.weather.tempC)}`;
+    }
+    document.querySelector('.nav-tab[data-view="outfits"]')?.click();
+    toast("Loaded today's weather outfit into Outfits!");
   });
 
   // Navigation tabs

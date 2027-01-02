@@ -69,6 +69,37 @@
           <div class="hero-stats" id="heroStats"></div>
         </div>
 
+        <!-- Weather-Synced What to Wear Today Card -->
+        <div class="weather-card" id="weatherCard">
+          <div class="weather-left">
+            <div class="weather-icon" id="weatherIcon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+              </svg>
+            </div>
+            <div class="weather-info">
+              <div class="weather-title-row">
+                <strong id="weatherHeading">What to Wear Today</strong>
+                <button type="button" class="unit-toggle" id="weatherUnitBtn" title="Switch °C / °F" hidden>°C</button>
+              </div>
+              <p id="weatherSubtitle">Check your local forecast to get a tailored outfit from your catalog.</p>
+              <form class="weather-city-form" id="weatherCityForm">
+                <input type="text" id="weatherCityInput" placeholder="Enter city (e.g. Mumbai, London)..." aria-label="City name" />
+                <button type="submit" class="btn btn-secondary btn-sm" id="weatherSearchBtn">Get Forecast</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="weatherLocateBtn" title="Use current location">Locate me</button>
+              </form>
+            </div>
+          </div>
+          <div class="weather-outfit-side" id="weatherOutfitSide" hidden>
+            <div class="weather-outfit-thumbs" id="weatherOutfitThumbs"></div>
+            <div class="weather-outfit-actions">
+              <button type="button" class="btn btn-ghost btn-sm" id="weatherShuffleBtn">Shuffle</button>
+              <button type="button" class="btn btn-primary btn-sm" id="weatherOpenOutfitsBtn">Open in Outfits</button>
+            </div>
+          </div>
+        </div>
+
         <!-- Demo banner (shown only when sample items are present) -->
         <div class="demo-banner" id="demoBanner" hidden>
           <div class="demo-banner-copy">
